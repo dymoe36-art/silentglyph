@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.silentglyph.model.QuickCommand
@@ -68,15 +70,7 @@ fun GlyphShieldRing(
     modifier: Modifier = Modifier
 ) {
     val active = engineEnabled && mode != ShieldMode.OFF
-    val pulse by rememberInfiniteTransition(label = "glyph_pulse").animateFloat(
-        initialValue = 0.65f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_alpha"
-    )
+    val pulse = 1f
 
     val litSegments = when {
         !engineEnabled -> 0
@@ -88,12 +82,13 @@ fun GlyphShieldRing(
 
     Box(
         modifier = modifier
-            .size(196.dp)
+            .size(220.dp)
             .clip(CircleShape)
+            .semantics { contentDescription = "Режим коррекции ${mode.label}. Нажмите для переключения" }
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(196.dp)) {
+        Canvas(modifier = Modifier.size(220.dp)) {
             val strokeOuter = 8.dp.toPx()
             val inset = strokeOuter + 8.dp.toPx()
             val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
@@ -153,9 +148,9 @@ fun GlyphShieldRing(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (engineEnabled) "SHIELD ${mode.shortCode}" else "BYPASS",
+                    text = if (engineEnabled) "SHIELD ${mode.shortCode}" else "ВЫКЛЮЧЕНО",
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    fontSize = 12.sp,
                     letterSpacing = 1.8.sp,
                     color = NothingColors.Muted
                 )
@@ -171,9 +166,9 @@ fun GlyphShieldRing(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = "${String.format("%.1f", mode.leakReductionDb)} dB · CAP ${String.format("%.0f", minOf(ceilingDb, mode.ceilingDb))}",
+                text = if (engineEnabled) "Профиль коррекции" else "Звук остановлен",
                 fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
+                fontSize = 12.sp,
                 color = if (active) NothingColors.White.copy(alpha = 0.72f) else NothingColors.Subtle
             )
         }
@@ -264,51 +259,6 @@ fun ResponseCurveCanvas(
 }
 
 @Composable
-fun RaycastCommandTrigger(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(NothingColors.SurfaceRaised)
-            .border(1.dp, NothingColors.BorderStrong, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Search,
-            contentDescription = "Command Search",
-            tint = NothingColors.Muted,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "Run command, preset, mask...",
-            color = NothingColors.Muted,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f)
-        )
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(NothingColors.Void)
-                .border(1.dp, NothingColors.Border, RoundedCornerShape(6.dp))
-                .padding(horizontal = 7.dp, vertical = 3.dp)
-        ) {
-            Text(
-                text = "⌘K",
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-                color = NothingColors.White
-            )
-        }
-    }
-}
-
-@Composable
 fun RaycastCommandDialog(
     onDismiss: () -> Unit,
     onExecute: (String) -> Unit
@@ -363,7 +313,7 @@ fun RaycastCommandDialog(
                         decorationBox = { inner ->
                             if (query.isEmpty()) {
                                 Text(
-                                    "Type leak, brown, eq, clean, duck...",
+                                    "Поиск: фон, EQ, таймер…",
                                     color = NothingColors.Subtle,
                                     fontSize = 15.sp
                                 )
@@ -374,10 +324,11 @@ fun RaycastCommandDialog(
                     )
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
+                        contentDescription = "Закрыть поиск",
                         tint = NothingColors.Muted,
                         modifier = Modifier
-                            .size(20.dp)
+                            .size(48.dp)
+                            .padding(12.dp)
                             .clickable(onClick = onDismiss)
                     )
                 }
@@ -401,7 +352,7 @@ fun RaycastCommandDialog(
                     if (filtered.isEmpty()) {
                         item {
                             Text(
-                                text = "NO MATCHING COMMAND",
+                                text = "Ничего не найдено",
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 11.sp,
                                 color = NothingColors.Muted,
@@ -417,52 +368,9 @@ fun RaycastCommandDialog(
 
 @Composable
 private fun CommandRow(command: QuickCommand, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(NothingColors.SurfaceRaised)
-                        .border(1.dp, NothingColors.Border, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = command.category.label,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 8.sp,
-                        letterSpacing = 0.8.sp,
-                        color = NothingColors.Muted
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = command.title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = NothingColors.White
-                )
-            }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = command.subtitle,
-                fontSize = 11.sp,
-                color = NothingColors.Muted
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = command.shortcut,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            color = NothingColors.Subtle
-        )
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp)) {
+        Text(command.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = NothingColors.White)
+        Spacer(Modifier.height(4.dp))
+        Text(command.subtitle, fontSize = 13.sp, color = NothingColors.Muted)
     }
 }

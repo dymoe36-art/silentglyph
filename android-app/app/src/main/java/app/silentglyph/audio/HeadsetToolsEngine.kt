@@ -9,12 +9,16 @@ import android.media.AudioTrack
 import android.os.Build
 import app.silentglyph.model.EqPreset
 import app.silentglyph.model.HeadsetInfo
+import app.silentglyph.model.HeadsetVendor
 import app.silentglyph.model.MaskSound
 import app.silentglyph.model.ShieldMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -22,27 +26,27 @@ data class SavedDeviceProfile(
     val shieldMode: ShieldMode,
     val eqPreset: EqPreset,
     val volumeCeilingDb: Float,
-    val maskSound: MaskSound
+    val maskSound: MaskSound,
+    val eqGainsDb: List<Float> = eqPreset.gainsDb,
+    val customEq: Boolean = false,
+    val vendor: HeadsetVendor? = null
 )
 
 class HeadsetToolsEngine(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val onError: (String) -> Unit = {},
+    private val acquireFocus: () -> Boolean = { true },
+    private val releaseFocus: () -> Unit = {},
     private val onStatus: (String?) -> Unit
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val prefs = context.getSharedPreferences("silentglyph_profiles", Context.MODE_PRIVATE)
     private var toolJob: Job? = null
+    @Volatile private var activeTrack: AudioTrack? = null
 
     fun inspectActiveHeadset(): HeadsetInfo {
-        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val headset = devices.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_USB_HEADSET
-        } ?: devices.firstOrNull()
+        val headset = HeadsetRoutes.find(context)
 
         if (headset == null) return HeadsetInfo()
 
@@ -50,13 +54,13 @@ class HeadsetToolsEngine(
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BT A2DP"
             AudioDeviceInfo.TYPE_BLE_HEADSET -> "LE AUDIO"
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "WIRED 3.5"
-            AudioDeviceInfo.TYPE_USB_HEADSET -> "USB DAC"
+            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB DAC"
             else -> "SPEAKER"
         }
-        val connected = headset.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        val rate = headset.sampleRates.maxOrNull() ?: 48000
+        val connected = true
+        val rate = headset.sampleRates?.maxOrNull() ?: 48000
         val name = headset.productName?.toString()?.takeIf { it.isNotBlank() } ?: "SYSTEM AUDIO"
-        val address = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && headset.address.isNotBlank()) {
+        val address = if (headset.address.isNotBlank()) {
             headset.address
         } else {
             name.lowercase().replace(" ", "_")
@@ -67,8 +71,7 @@ class HeadsetToolsEngine(
             address = address,
             typeLabel = typeLabel,
             isHeadsetConnected = connected,
-            sampleRateHz = rate,
-            supportsDynamics = true
+            sampleRateHz = rate
         )
     }
 
@@ -77,7 +80,10 @@ class HeadsetToolsEngine(
             .putString("${address}_shield", profile.shieldMode.name)
             .putString("${address}_eq", profile.eqPreset.name)
             .putFloat("${address}_ceil", profile.volumeCeilingDb)
-            .putString("${address}_mask", profile.maskSound.name)
+            .putString("${address}_mask", MaskSound.OFF.name)
+            .putString("${address}_gains", profile.eqGainsDb.joinToString(","))
+            .putBoolean("${address}_custom", profile.customEq)
+            .putString("${address}_vendor", profile.vendor?.name)
             .apply()
     }
 
@@ -91,57 +97,59 @@ class HeadsetToolsEngine(
                 shieldMode = ShieldMode.valueOf(shield),
                 eqPreset = EqPreset.valueOf(eq),
                 volumeCeilingDb = ceil,
-                maskSound = MaskSound.valueOf(mask)
+                maskSound = MaskSound.OFF,
+                eqGainsDb = prefs.getString("${address}_gains", null)?.split(",")
+                    ?.map { it.toFloat().also { gain -> require(gain.isFinite() && gain in -12f..12f) } }
+                    ?.takeIf { it.size == 10 } ?: EqPreset.valueOf(eq).gainsDb,
+                customEq = prefs.getBoolean("${address}_custom", false),
+                vendor = prefs.getString("${address}_vendor", null)?.let { HeadsetVendor.valueOf(it) }
             )
         }.getOrNull()
     }
 
-    fun runChannelCheck() {
-        cancelTool()
-        toolJob = scope.launch(Dispatchers.Default) {
-            onStatus("TESTING LEFT CHANNEL")
-            playTone(freqHz = 440.0, durationMs = 650, leftGain = 0.7f, rightGain = 0.0f)
-            onStatus("TESTING RIGHT CHANNEL")
-            playTone(freqHz = 523.25, durationMs = 650, leftGain = 0.0f, rightGain = 0.7f)
-            onStatus("TESTING CENTER STEREO")
-            playTone(freqHz = 659.25, durationMs = 650, leftGain = 0.5f, rightGain = 0.5f)
-            onStatus(null)
+    private fun startTool(action: suspend () -> Unit) {
+        val previous = toolJob
+        previous?.cancel()
+        activeTrack?.let { runCatching { it.pause(); it.flush() } }
+        toolJob = scope.launch(Dispatchers.IO) {
+            previous?.join()
+            try {
+                check(acquireFocus()) { "Аудиовыход занят" }
+                action()
+            } catch (e: Exception) {
+                if (isActive) onError("Тест недоступен: ${e.javaClass.simpleName}")
+            } finally {
+                releaseFocus()
+                onStatus(null)
+            }
         }
     }
 
-    fun runWaterDustEject() {
-        cancelTool()
-        toolJob = scope.launch(Dispatchers.Default) {
-            onStatus("EJECT SWEEP 165 HZ")
-            val sr = 44100
-            val totalSamples = sr * 4
-            val pcm = ShortArray(totalSamples * 2)
-            for (n in 0 until totalSamples) {
-                val t = n.toDouble() / sr
-                val pulse = if ((t * 4.0).toInt() % 2 == 0) 0.95 else 0.25
-                val sample = (sin(2.0 * PI * 165.0 * t) * pulse * 27000.0).toInt().toShort()
-                pcm[n * 2] = sample
-                pcm[n * 2 + 1] = sample
-            }
-            writeStaticPcm(sr, pcm)
+    fun runChannelCheck() {
+        startTool {
+            onStatus("TESTING LEFT CHANNEL")
+            playTone(freqHz = 440.0, durationMs = 650, leftGain = 0.12f, rightGain = 0.0f)
+            onStatus("TESTING RIGHT CHANNEL")
+            playTone(freqHz = 523.25, durationMs = 650, leftGain = 0.0f, rightGain = 0.12f)
+            onStatus("TESTING CENTER STEREO")
+            playTone(freqHz = 659.25, durationMs = 650, leftGain = 0.1f, rightGain = 0.1f)
             onStatus(null)
         }
     }
 
     fun runFindMyBuds() {
-        cancelTool()
-        toolJob = scope.launch(Dispatchers.Default) {
+        startTool {
             onStatus("LOCATE CHIRP (REMOVE BUDS)")
             for (step in 1..4) {
-                val amp = 0.2f * step
+                val amp = 0.025f * step
                 playTone(freqHz = 2850.0, durationMs = 320, leftGain = amp, rightGain = amp)
-                Thread.sleep(160)
+                delay(160)
             }
             onStatus(null)
         }
     }
 
-    private fun playTone(freqHz: Double, durationMs: Int, leftGain: Float, rightGain: Float) {
+    private suspend fun playTone(freqHz: Double, durationMs: Int, leftGain: Float, rightGain: Float) {
         val sr = 44100
         val frames = (sr * durationMs) / 1000
         val pcm = ShortArray(frames * 2)
@@ -158,7 +166,7 @@ class HeadsetToolsEngine(
         writeStaticPcm(sr, pcm)
     }
 
-    private fun writeStaticPcm(sampleRate: Int, stereoPcm: ShortArray) {
+    private suspend fun writeStaticPcm(sampleRate: Int, stereoPcm: ShortArray) {
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -176,21 +184,24 @@ class HeadsetToolsEngine(
             .setBufferSizeInBytes(stereoPcm.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
+        activeTrack = track
         try {
-            track.write(stereoPcm, 0, stereoPcm.size)
+            HeadsetRoutes.protect(track, context) { cancelTool() }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            check(track.write(stereoPcm, 0, stereoPcm.size) == stereoPcm.size) { "AudioTrack write incomplete" }
             track.play()
             val sleepMs = (stereoPcm.size / 2L * 1000L) / sampleRate + 60L
-            Thread.sleep(sleepMs)
-        } catch (_: InterruptedException) {
-            // Cancelled intentionally
+            delay(sleepMs)
         } finally {
             runCatching { track.stop() }
             runCatching { track.release() }
+            if (activeTrack === track) activeTrack = null
         }
     }
 
     fun cancelTool() {
         toolJob?.cancel()
+        activeTrack?.let { runCatching { it.pause(); it.flush() } }
         toolJob = null
         onStatus(null)
     }

@@ -15,15 +15,16 @@ class QuickShieldTileService : TileService() {
     override fun onClick() {
         super.onClick()
         val controller = (application as SilentGlyphApp).audioController
-        controller.cycleShieldMode()
+        controller.toggleEngine()
         syncTile()
     }
 
     private fun syncTile() {
         val tile = qsTile ?: return
-        val mode = (application as SilentGlyphApp).audioController.state.value.shieldMode
-        tile.label = "Leak: ${mode.label}"
-        tile.state = if (mode == ShieldMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+        val state = (application as SilentGlyphApp).audioController.state.value
+        val mode = state.shieldMode
+        tile.label = if (state.engineEnabled) "SILENT(0): ${mode.label}" else "SILENT(0): выключен"
+        tile.state = if (!state.engineEnabled || mode == ShieldMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         tile.updateTile()
     }
 }

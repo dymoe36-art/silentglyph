@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import java.util.Locale
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.silentglyph.MainActivity
@@ -36,26 +37,28 @@ class AudioGuardService : Service() {
         when (intent?.action) {
             ACTION_CYCLE_SHIELD -> controller.cycleShieldMode()
             ACTION_STOP_ALL -> {
-                controller.releaseAll()
+                controller.stopAll()
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
 
         val state = controller.state.value
+        if (!state.engineEnabled || !state.headset.isHeadsetConnected) { stopSelf(); return START_NOT_STICKY }
         val notification = buildNotification(
             shield = state.shieldMode.label,
             mask = state.maskSound.label,
             ceilingDb = state.volumeCeilingDb
         )
 
+        try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val hasMicPermission = ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.RECORD_AUDIO
             ) == PackageManager.PERMISSION_GRANTED
             val wantsMic = state.hearThroughEnabled || state.ambientDuckEnabled
-            val type = if (wantsMic && hasMicPermission) {
+            val type = if (wantsMic && hasMicPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             } else {
@@ -65,7 +68,13 @@ class AudioGuardService : Service() {
         } else {
             startForeground(NOTIF_ID, notification)
         }
-        return START_STICKY
+        } catch (e: RuntimeException) {
+            controller.stopAll("Фоновая обработка недоступна: ${e.javaClass.simpleName}")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        controller.onForegroundReady()
+        return START_NOT_STICKY
     }
 
     private fun buildNotification(shield: String, mask: String, ceilingDb: Float): Notification {
@@ -84,12 +93,12 @@ class AudioGuardService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_shield)
-            .setContentTitle("SILENT(0) · SHIELD $shield")
-            .setContentText("CEILING ${String.format("%.1f", ceilingDb)} dB · MASK $mask")
+            .setContentTitle("SILENT(0) · $shield")
+            .setContentText("Фон: $mask · Порог: ${String.format(Locale.getDefault(), "%.1f", ceilingDb)} dBFS")
             .setOngoing(true)
             .setContentIntent(openIntent)
-            .addAction(0, "Cycle Shield", cycleIntent)
-            .addAction(0, "Stop", stopIntent)
+            .addAction(0, "Сменить режим", cycleIntent)
+            .addAction(0, "Остановить всё", stopIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }
@@ -105,6 +114,16 @@ class AudioGuardService : Service() {
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)
+    }
+
+    override fun onDestroy() {
+        (application as SilentGlyphApp).audioController.stopAll()
+        super.onDestroy()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        (application as SilentGlyphApp).audioController.stopAll()
+        stopSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

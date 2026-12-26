@@ -1,139 +1,81 @@
-<div align="center">
+# SILENT(0)
 
-<img src="docs/banner.jpg" alt="SILENT(0) — Anti-Leak DSP · Nothing × Raycast" width="100%" />
+Локальная настройка звука для Android 9+ без root. Чёрный интерфейс, сегментированное кольцо режимов и быстрый поиск команд в духе Nothing × Raycast.
 
-<br />
+В этой версии интерфейс показывает состояние подключения и аудиоэффектов отдельно от выбранных настроек. Приложение не измеряет акустическую утечку и не обещает тишину для окружающих.
 
-# `SILENT(0)`
+## Возможности
 
-**Анти-утечка звука, пассивная шумоизоляция и профили под популярные наушники для базового Android (без root)**  
-в минималистичном дизайне **Nothing OS × Raycast**
+- **Коррекция звука совместимого плеера.** 10-полосный EQ и режимы SOFT / STRICT / LIBRARY. Если плеер объявляет аудиосессию и устройство предоставляет DynamicsProcessing, доступны также компрессия и цифровой лимитер. Если доступен только Equalizer, экран явно сообщает об отсутствии лимитера. Глобальная сессия `0` не используется.
+- **Фоновый шум.** Brown, Pink, Cabin и Rain синтезируются на устройстве. Это маскировка, а не активное шумоподавление.
+- **Микрофон.** «Слышать рядом» воспроизводит отфильтрованный микрофон в наушниках с задержкой. «Приглушать при звуке» реагирует на уровень сигнала, а не распознаёт речь. Запись не сохраняется и не отправляется в сеть.
+- **Остановка.** Общий выключатель, команда поиска, уведомление и плитка Android. Отключение наушников останавливает звук и микрофон. Потеря аудиофокуса останавливает собственное воспроизведение без автоматического возобновления.
+- **Таймер.** Остановка звука и микрофона через 15, 30 или 60 минут.
+- **Профили устройств.** Сохраняются режим, EQ, ручная кривая и цифровой порог. Подключение устройства не включает микрофон или шум автоматически.
+- **Проверка каналов и сигнал поиска.** Только для подключённых наушников; сигнал поиска требует подтверждения после снятия наушников.
 
-<p>
-  <a href="https://github.com/dymoe36-art/silentglyph/actions/workflows/build-apk.yml">
-    <img src="https://github.com/dymoe36-art/silentglyph/actions/workflows/build-apk.yml/badge.svg" alt="Build APK" />
-  </a>
-  <img src="https://img.shields.io/badge/Android-9%2B%20(API%2028%2B)-0D0D0D?style=flat&logo=android&logoColor=F5F5F5&labelColor=000000" alt="Android 9+" />
-  <img src="https://img.shields.io/badge/Kotlin-2.0.21-0D0D0D?style=flat&logo=kotlin&logoColor=F5F5F5&labelColor=000000" alt="Kotlin" />
-  <img src="https://img.shields.io/badge/Jetpack%20Compose-OLED%20Dark-D71921?style=flat&labelColor=000000" alt="Jetpack Compose" />
-  <img src="https://img.shields.io/badge/Root-Not%20Required-2ECC71?style=flat&labelColor=000000" alt="No Root" />
-</p>
+## Границы возможностей
 
-<p>
-  <a href="#интерфейс">Интерфейс</a> •
-  <a href="#бренды-и-протоколы">Бренды</a> •
-  <a href="#что-реально-работает">Возможности</a> •
-  <a href="#команды-raycast-k">Команды ⌘K</a> •
-  <a href="#установка-и-сборка">Скачать APK</a>
-</p>
+Наличие наушников в списке устройств Android не является акустическим измерением. Собственные AudioTrack запрашивают вывод на наушники и останавливаются при перенаправлении на динамик. Поведение конкретной прошивки и Bluetooth-маршрута требует проверки на телефоне.
 
-</div>
+Коррекция не управляет звуком всех приложений. Плеер должен объявлять аудиосессию через AudioEffect. Состояние «EQ ожидает плеер» означает, что такая сессия не получена. Доступность эффекта не доказывает измеренное изменение звука у уха.
 
----
+Числа в dBFS описывают цифровой порог, а не звуковое давление или степень защиты слуха. Акустическая утечка зависит от наушников, посадки и громкости. Профили брендов являются стартовыми настройками, а не калибровками конкретных моделей.
 
-## Интерфейс
+Аппаратный ANC, кодеки и функции прошивки меняются на наушниках либо в приложении производителя. Непроверенные команды ANC не отправляются. BLE-батарея AirPods показывается только при совпадении адреса объявления с подключённым устройством; смена или скрытие адреса делает данные недоступными. Сканирование ограничено 12 секундами.
 
-<p align="center">
-  <img src="docs/app-ui.png" alt="SILENT(0) UI — Nothing × Raycast" width="100%" />
-</p>
+При воспроизведении собственного звука приложение запрашивает временный аудиофокус с возможностью приглушения другого плеера. Микрофон и его обработка зависят от разрешений и поддержки Android. Приложение не меняет обработку микрофона других приложений или звонков.
 
-- **Glyph Shield Ring** — фирменное сегментированное кольцо переключения режимов утечки (`OFF` → `SOFT` → `STRICT` → `LIBRARY`) в один тап.
-- **Raycast Command Palette (`⌘K`)** — мгновенный поиск и запуск команд, пресетов EQ, шумовой маскировки, профилей брендов и тестов на русском и английском.
-- **5-вкладочный HUD** — `HOME` · `BUDS` · `DSP` · `MASK` · `TOOLS` в чистом OLED `#000000` с хирургическим акцентом `#D71921`.
-- **Quick Settings Tile** — плитка в шторке Android для включения Anti-Leak Shield без открытия приложения.
+Непроверенная «звуковая очистка» и имитация батарей/режимов ANC удалены из пользовательского интерфейса.
 
-> Интерактивный веб-прототип с живым Web Audio генератором шума и тестом каналов `L/R` лежит в [`preview/index.html`](preview/index.html).
+## Установка на телефон
 
----
+Готовый APK: [тестовый релиз 1.1.0](https://github.com/dymoe36-art/silentglyph/releases/tag/v1.1.0). Скачайте `silentglyph-v1.1.0-debug.apk` из Assets. В релизе есть контрольная сумма и инструкция испытаний. Если подпись старой debug-версии несовместима, для установки потребуется удалить её; локальные настройки при этом сбросятся.
 
-## Бренды и протоколы
+## Сборка
 
-<p align="center">
-  <img src="docs/brands-showcase.jpg" alt="Nothing Ear · AirPods · Sony · Galaxy Buds" width="100%" />
-</p>
+Требуются JDK 17 и Android SDK 35. Gradle Wrapper включён в репозиторий.
 
-Приложение определяет подключённую гарнитуру по имени/типу устройства и автоматически загружает **акустический профиль утечки**, рекомендованный `ShieldMode`, пресет EQ, потолок громкости и бренд-адаптер.
-
-| Бренд / линейка | Риск утечки | Кодек | Статус протокола на Android | Что доступно |
-| :--- | :---: | :---: | :---: | :--- |
-| **Nothing Ear / Ear (a) / CMF** | `●●●○○` 3/5 | `LHDC 5.0 / AAC` | `SPP ADAPTER` | RFCOMM SPP-адаптер (`0x55 0x60 0x01` + CRC16) для ANC, Low Lag, In-Ear Pause + Bass Enhance |
-| **Apple AirPods / Beats** | `●●●●●` 5/5 | `AAC 256k` | `BLE 0x004C` | Реальный BLE-парсер Apple Continuity (`L / R / CASE` батарея, зарядка) + Open-Fit Guard. Аппаратный ANC закрыт приватным AAP (`0x1001`) |
-| **Sony WF / WH-1000XM** | `●●○○○` 2/5 | `LDAC 990k` | `SPP ADAPTER` | UUID Sound Connect v1/v2, ANC/Ambient и слайдер Ambient Level `0..20` + Speak-to-Chat (mic) |
-| **Samsung Galaxy Buds** | `●●●○○` 3/5 | `SSC / AAC` | `SPP ADAPTER` | RFCOMM-фрейминг (`0xFD / 0xDD` + CRC16-CCITT) для Noise Controls, Touch Lock + Voice Detect |
-| **Huawei FreeBuds** | `●●●●○` 4/5 | `LDAC / L2HC` | `ACOUSTIC DSP` | Поправка под полуоткрытый корпус + Anti-Leak notch |
-| **Marshall Minor / Major** | `●●●●○` 4/5 | `SBC / AAC` | `ACOUSTIC DSP` | Компенсация утечки накладных/вкладышей на `2.5–6 кГц` |
-| **Xiaomi / Redmi / Poco** | `●●●○○` 3/5 | `LHDC / AAC` | `ACOUSTIC DSP` | Срез резкого пика `3–5 кГц` + Brown Mask |
-| **JBL Tour / Tune** | `●●●○○` 3/5 | `SBC / AAC` | `ACOUSTIC DSP` | De-Ess высоких `4–10 кГц` для тихих комнат |
-| **Soundcore Liberty / Space** | `●●○○○` 2/5 | `LDAC / AAC` | `ACOUSTIC DSP` | Смягчение саб-баса и лимитер для сна |
-| **Sennheiser Momentum** | `●●○○○` 2/5 | `aptX Adaptive` | `ACOUSTIC DSP` | Прозрачный лимитер с сохранением тембра |
-| **Bose QuietComfort** | `●○○○○` 1/5 | `aptX / AAC` | `ACOUSTIC DSP` | Лёгкий трим верхов, сохраняющий посадку QC |
-| **Wired 3.5 / USB-C DAC** | `●●○○○` 2/5 | `PCM 48 kHz` | `ACOUSTIC DSP` | Минимальная задержка для Hear-Through и точного лимитера |
-
-> SPP-команды для Nothing / Sony / Galaxy Buds требуют, чтобы официальное приложение бренда не удерживало единственный RFCOMM-сокет. Если сокет занят — движок прозрачно работает через акустический Anti-Leak DSP.
-
----
-
-## Что реально работает
-
-### Работает на базовом Android (без root, API 28+)
-- **Anti-Leak Shield (`DynamicsProcessing`)** — режет зону слышимости наружу `2–8 кГц` (до `-11 дB`), включает 3-полосную компрессию (MBC) и жёсткий `Limiter` ceiling, чтобы контент оставался разборчивым на меньшей громкости. Fallback на `Equalizer` + `LoudnessEnhancer`, если прошивка режет глобальную сессию `0`.
-- **10-band EQ + пресеты** — `ANTI-LEAK`, `NOTHING(W)`, `METRO`, `VOICE`, `NIGHT`, `FLAT` + поправки бренда.
-- **Пассивная маскировка шума (`AudioTrack`)** — процедурный синтез `BROWN`, `PINK`, `CABIN`, `RAIN` в стерео без внешних аудиофайлов.
-- **Микрофон (`AudioRecord` + `NoiseSuppressor` / `AEC` / `AGC`)**:
-  - `Ambient Duck` — автоматически приглушает медиа, когда рядом кто-то говорит.
-  - `Hear-Through` — прозрачность с полосовым фильтром речи `250–3400 Гц` и noise gate.
-- **Утилиты** — проверка `L / R` каналов, выдув воды/пыли (`165 Гц`), `Find My Buds` (нарастающий писк), автосохранение профиля на каждую гарнитуру.
-
-### Честные ограничения физики и ОС
-- Настоящее **ANC** в противофазе программно на пассивных наушниках невозможно из-за задержки Bluetooth/OS (нужны встроенные микрофоны и DSP `<50 мкс`). В качестве замены используется пассивная маскировка (`BROWN` / `CABIN`).
-- Полные `0 дБ` наружу на открытых наушниках невозможны физически — но срез `2–8 кГц` + компрессия + лимитер заметно снижают слышимость для окружающих.
-- Аппаратный ANC **AirPods** на Android заблокирован приватным протоколом AAP L2CAP (`0x1001`).
-
----
-
-## Команды Raycast (`⌘K`)
-
-| Команда | Действие | Ключевые слова |
-| :--- | :--- | :--- |
-| `Leak Shield: LIBRARY` | Макс. защита от утечки `-11 dB` | `leak`, `library`, `тише`, `библиотека` |
-| `Leak Shield: STRICT` | Баланс для транспорта и офиса | `strict`, `metro`, `шумоизоляция` |
-| `Mask: Brown / Pink / Cabin / Rain` | Включить генератор маскирующего шума | `brown`, `cabin`, `rain`, `anc` |
-| `Brand: Nothing / AirPods / Sony / Buds...` | Переключить профиль наушников | `nothing`, `airpods`, `sony`, `buds`, `jbl` |
-| `Toggle Ambient Duck` | Авто-приглушение при речи рядом | `duck`, `mic`, `voice` |
-| `L/R Check · Water Eject · Find Buds` | Диагностика и очистка наушников | `left`, `clean`, `water`, `find` |
-
----
-
-## Установка и сборка
-
-### Способ 1 — Скачать готовый APK (1 клик)
-Скачайте `app-debug.apk` из раздела [**Releases → Latest**](https://github.com/dymoe36-art/silentglyph/releases/latest) или последний артефакт **`silentglyph-debug-apk`** во вкладке [**Actions → Build SilentGlyph APK**](https://github.com/dymoe36-art/silentglyph/actions/workflows/build-apk.yml), затем установите на Android 9+.
-
-### Способ 2 — Локально в Android Studio
 ```bash
-git clone https://github.com/dymoe36-art/silentglyph.git
-```
-Откройте папку [`android-app/`](android-app/) в Android Studio и нажмите **Build → Build Bundle(s) / APK(s) → Build APK(s)**.
-
----
-
-## Структура проекта
-
-```text
-silentglyph/
-├── .github/workflows/build-apk.yml     # Автосборка debug APK в CI
-├── docs/                               # Баннеры и скриншоты для README
-├── preview/index.html                  # Интерактивный прототип (Web Audio + ⌘K)
-└── android-app/
-    └── app/src/main/java/app/silentglyph/
-        ├── audio/                      # DspEngine, SoundMaskingEngine, AwarenessEngine, Tools
-        ├── model/                      # AudioModels, VendorModels (13 профилей брендов)
-        ├── vendor/                     # AirPods BLE 0x004C, Nothing/Sony/Samsung SPP
-        ├── service/                    # AudioGuardService, QuickShieldTileService, SessionReceiver
-        └── ui/                         # Nothing × Raycast Jetpack Compose UI + VendorSection
+cd android-app
+# Укажите путь к установленному SDK через ANDROID_HOME или local.properties.
+./gradlew assembleDebug testDebugUnitTest lintDebug
 ```
 
-<div align="center">
-  <br />
-  <sub>Built with <code>DynamicsProcessing</code>, <code>Jetpack Compose</code> & zero root.</sub>
-</div>
+APK: `android-app/app/build/outputs/apk/debug/app-debug.apk`.
+
+Для проверки интерфейса на подключённом Android-устройстве или эмуляторе:
+
+```bash
+cd android-app
+./gradlew connectedDebugAndroidTest
+```
+
+## Веб-прототип
+
+```bash
+python3 -m http.server 8765 --directory preview
+```
+
+Откройте `http://localhost:8765`. Прототип воспроизводит собственный фоновый шум, применяет к нему Web Audio EQ и проверяет каналы текущего системного выхода. Он не управляет звуком других приложений, не определяет наушники, не включает микрофон и не имитирует аппаратный ANC.
+
+Проверка браузера, звукового графа и адаптивности:
+
+```bash
+uv run --with playwright python -m playwright install chromium
+uv run --with playwright python tests/preview_check.py
+```
+
+Результаты и снимки экрана: [docs/verification](docs/verification). Границы выполненной проверки и план аппаратных испытаний: [docs/verification.md](docs/verification.md).
+
+## Устройство проекта
+
+- `audio/AudioController.kt`: состояние, действия пользователя, таймер, запуск foreground service.
+- `audio/DspEngine.kt`: эффекты совместимой медиасессии и fallback на EQ.
+- `audio/HeadsetRoutes.kt`: выбор наушников и контроль маршрута собственных AudioTrack.
+- `audio/SoundMaskingEngine.kt`, `AwarenessEngine.kt`, `HeadsetToolsEngine.kt`: воспроизведение, микрофон и тестовые сигналы; освобождение ресурсов принадлежит рабочим корутинам.
+- `audio/PlaybackFocus.kt`: прекращение воспроизведения при потере аудиофокуса.
+- `ui/`: интерфейс Compose, фактическое состояние и управление разрешениями.
+- `preview/`: отдельный интерактивный веб-прототип.
+
+Основы ограничения сессий и фоновых разрешений описаны в документации Android: [AudioEffect](https://developer.android.com/reference/android/media/audiofx/AudioEffect), [foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types).

@@ -1,0 +1,25 @@
+{
+  "status": "passed",
+  "widths": [
+    320,
+    390,
+    768,
+    1024,
+    1440
+  ],
+  "checks": [
+    "no autoplay",
+    "noise starts",
+    "ten EQ filters",
+    "measured nonzero WebAudio signal",
+    "stop releases audio",
+    "rapid switching",
+    "custom EQ changes real filter gain",
+    "keyboard focus retained",
+    "tone cancellation",
+    "all tabs no overflow",
+    "mic not simulated",
+    "escape stops"
+  ],
+  "errors": []
+}

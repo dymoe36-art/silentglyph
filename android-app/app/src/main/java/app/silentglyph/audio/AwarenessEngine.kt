@@ -28,10 +28,13 @@ import kotlin.math.sqrt
 class AwarenessEngine(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val onTelemetry: (level: Float, triggered: Boolean) -> Unit
+    private val onTelemetry: (level: Float, triggered: Boolean) -> Unit,
+    private val onError: (String) -> Unit
 ) {
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var job: Job? = null
+    @Volatile private var activeRecorder: AudioRecord? = null
+    @Volatile private var activeTrack: AudioTrack? = null
 
     @Volatile private var hearThrough: Boolean = false
     @Volatile private var hearThroughGain: Float = 0.55f
@@ -40,6 +43,7 @@ class AwarenessEngine(
 
     private var savedMediaVolume: Int? = null
     private var lastTriggerMs: Long = 0L
+    private var duckedMediaVolume: Int? = null
 
     fun update(
         hearThroughEnabled: Boolean,
@@ -62,8 +66,11 @@ class AwarenessEngine(
 
     @SuppressLint("MissingPermission")
     private fun start() {
-        job?.cancel()
+        val previous = job
+        previous?.cancel()
         job = scope.launch(Dispatchers.IO) {
+            previous?.join()
+            if (!hearThrough && !ambientDuck) return@launch
             val sampleRate = 16000
             val minRecBuf = AudioRecord.getMinBufferSize(
                 sampleRate,
@@ -71,7 +78,7 @@ class AwarenessEngine(
                 AudioFormat.ENCODING_PCM_16BIT
             )
             if (minRecBuf <= 0) {
-                onTelemetry(0f, false)
+                onError("Микрофон не поддерживает выбранный формат")
                 return@launch
             }
 
@@ -83,8 +90,17 @@ class AwarenessEngine(
                     AudioFormat.ENCODING_PCM_16BIT,
                     maxOf(minRecBuf, 1024)
                 )
-            }.getOrNull() ?: return@launch
+            }.getOrNull() ?: run {
+                onError("Не удалось открыть микрофон")
+                return@launch
+            }
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                onError("Микрофон занят или недоступен")
+                return@launch
+            }
 
+            activeRecorder = recorder
             val ns = if (NoiseSuppressor.isAvailable()) {
                 runCatching { NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } }.getOrNull()
             } else null
@@ -116,32 +132,37 @@ class AwarenessEngine(
                     .build()
             }.getOrNull()
 
+            activeTrack = track
             val inBuf = ShortArray(320) // ~20 ms frames
             val outBuf = ShortArray(320)
-            var hpPrevX = 0f
-            var hpPrevY = 0f
-            var lpPrevY = 0f
+            val voiceFilter = VoiceBandFilter(sampleRate)
+            var envelope = 0f
+            var gateGain = 0f
             var smoothRms = 0f
+            var lastTelemetry = 0L
 
             try {
+                if (hearThrough) checkNotNull(track) { "AudioTrack unavailable" }
+                if (track != null) HeadsetRoutes.protect(track, context) {
+                    onError("Аудиовыход изменился. Микрофон остановлен.")
+                }
                 recorder.startRecording()
                 track?.play()
                 while (isActive && (hearThrough || ambientDuck)) {
                     val read = recorder.read(inBuf, 0, inBuf.size)
-                    if (read <= 0) continue
+                    check(read > 0) { "AudioRecord read failed: $read" }
 
                     var sumSq = 0.0
                     for (i in 0 until read) {
                         val x = inBuf[i] / 32768f
                         sumSq += (x * x).toDouble()
 
-                        // Simple 250 Hz – 3.4 kHz voice bandpass for clean Hear-Through
-                        val hp = 0.91f * (hpPrevY + x - hpPrevX)
-                        hpPrevX = x
-                        hpPrevY = hp
-                        lpPrevY += 0.42f * (hp - lpPrevY)
-
-                        val gated = if (abs(lpPrevY) > 0.015f) lpPrevY else 0f
+                        val filtered = voiceFilter.process(x)
+                        // Smooth the gate rather than chopping individual waveform crossings.
+                        envelope += 0.005f * (abs(filtered) - envelope)
+                        val gateTarget = if (envelope > 0.004f) 1f else 0f
+                        gateGain += 0.005f * (gateTarget - gateGain)
+                        val gated = filtered * gateGain
                         outBuf[i] = (gated * hearThroughGain * 26000f)
                             .coerceIn(-32767f, 32767f)
                             .toInt()
@@ -153,17 +174,19 @@ class AwarenessEngine(
                     val normalized = (smoothRms * 3.8f).coerceIn(0f, 1f)
 
                     if (hearThrough) {
-                        track?.write(outBuf, 0, read)
+                        checkNotNull(track) { "AudioTrack unavailable" }
+                        check(track.write(outBuf, 0, read) > 0) { "AudioTrack write failed" }
                     }
 
-                    val now = System.currentTimeMillis()
+                    val now = android.os.SystemClock.elapsedRealtime()
                     var triggered = false
                     if (ambientDuck) {
                         if (normalized >= duckThreshold) {
                             if (savedMediaVolume == null) {
                                 val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                                 savedMediaVolume = current
-                                val ducked = (current * 0.3f).toInt().coerceAtLeast(1)
+                                val ducked = (current * 0.3f).toInt().coerceAtLeast(0)
+                                duckedMediaVolume = ducked
                                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, ducked, 0)
                             }
                             lastTriggerMs = now
@@ -177,8 +200,13 @@ class AwarenessEngine(
                         restoreVolume()
                     }
 
-                    onTelemetry(normalized, triggered)
+                    if (now - lastTelemetry >= 100) {
+                        onTelemetry(normalized, triggered)
+                        lastTelemetry = now
+                    }
                 }
+            } catch (e: Exception) {
+                if (isActive) onError("Микрофон остановлен: ${e.javaClass.simpleName}")
             } finally {
                 restoreVolume()
                 runCatching { recorder.stop() }
@@ -188,6 +216,8 @@ class AwarenessEngine(
                 runCatching { ns?.release() }
                 runCatching { aec?.release() }
                 runCatching { agc?.release() }
+                if (activeRecorder === recorder) activeRecorder = null
+                if (activeTrack === track) activeTrack = null
                 onTelemetry(0f, false)
             }
         }
@@ -196,17 +226,21 @@ class AwarenessEngine(
     private fun restoreVolume() {
         savedMediaVolume?.let { prev ->
             runCatching {
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, prev, 0)
+                if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == duckedMediaVolume) {
+                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, prev, 0)
+                }
             }
         }
         savedMediaVolume = null
+        duckedMediaVolume = null
     }
 
     fun stop() {
         hearThrough = false
         ambientDuck = false
         job?.cancel()
-        job = null
+        runCatching { activeRecorder?.stop() }
+        runCatching { activeTrack?.pause(); activeTrack?.flush() }
         restoreVolume()
         onTelemetry(0f, false)
     }

@@ -11,8 +11,9 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
-import app.silentglyph.model.HardwareAncMode
 import app.silentglyph.model.HeadsetVendor
 import app.silentglyph.model.VendorBatteryState
 
@@ -27,6 +28,8 @@ import app.silentglyph.model.VendorBatteryState
 class AirPodsProtocolAdapter : VendorProtocolAdapter {
     override val vendor: HeadsetVendor = HeadsetVendor.AIRPODS
 
+    private val timeoutHandler = Handler(Looper.getMainLooper())
+    private val stopScan = Runnable { stopTelemetry() }
     private var scanner: BluetoothLeScanner? = null
     private var activeCallback: ScanCallback? = null
 
@@ -59,16 +62,22 @@ class AirPodsProtocolAdapter : VendorProtocolAdapter {
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
+                // Never attribute another nearby person's AirPods battery to this device.
+                val matches = runCatching { result.device.address.equals(deviceAddress, ignoreCase = true) }.getOrDefault(false)
+                if (!matches) return
                 val data = result.scanRecord?.getManufacturerSpecificData(APPLE_COMPANY_ID) ?: return
                 parseContinuityPacket(data)?.let(onBattery)
             }
         }
         activeCallback = cb
         runCatching { leScanner.startScan(listOf(filter), settings, cb) }
+            .onFailure { onBattery(VendorBatteryState(source = "SCAN_UNAVAILABLE")) }
+        timeoutHandler.postDelayed(stopScan, 12_000)
     }
 
     @SuppressLint("MissingPermission")
     override fun stopTelemetry() {
+        timeoutHandler.removeCallbacks(stopScan)
         val cb = activeCallback
         val sc = scanner
         if (cb != null && sc != null) {
@@ -77,15 +86,6 @@ class AirPodsProtocolAdapter : VendorProtocolAdapter {
         activeCallback = null
         scanner = null
     }
-
-    override fun setAncMode(
-        context: Context,
-        deviceAddress: String,
-        mode: HardwareAncMode
-    ): VendorCommandResult = VendorCommandResult(
-        sentOverHardware = false,
-        message = "AirPods ANC is locked to Apple AAP (0x1001) — press stem; Open-Fit Guard active"
-    )
 
     internal fun parseContinuityPacket(data: ByteArray): VendorBatteryState? {
         if (data.size < 16 || data[0].toInt() != 0x07 || data[1].toInt() != 0x19) return null
@@ -125,7 +125,7 @@ class AirPodsProtocolAdapter : VendorProtocolAdapter {
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
                 PackageManager.PERMISSION_GRANTED
         } else {
-            true
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         }
     }
 

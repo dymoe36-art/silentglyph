@@ -18,8 +18,9 @@ object NothingColors {
     val BorderStrong = Color(0xFF3A3A3A)
     val White = Color(0xFFF5F5F5)
     val Muted = Color(0xFF8C8C8C)
-    val Subtle = Color(0xFF555555)
+    val Subtle = Color(0xFF999999)
     val Red = Color(0xFFD71921)
+    val Alert = Color(0xFFF04443)
     val RedDim = Color(0x33D71921)
     val LiveGreen = Color(0xFF2ECC71)
 }
@@ -27,45 +28,63 @@ object NothingColors {
 private val SilentColorScheme = darkColorScheme(
     primary = NothingColors.White,
     onPrimary = NothingColors.Void,
+    primaryContainer = NothingColors.SurfaceRaised,
+    onPrimaryContainer = NothingColors.White,
     secondary = NothingColors.Red,
     onSecondary = NothingColors.White,
+    secondaryContainer = NothingColors.White,
+    onSecondaryContainer = NothingColors.Void,
+    tertiary = NothingColors.White,
+    onTertiary = NothingColors.Void,
+    tertiaryContainer = NothingColors.SurfaceRaised,
+    onTertiaryContainer = NothingColors.White,
     background = NothingColors.Void,
     onBackground = NothingColors.White,
     surface = NothingColors.Surface,
     onSurface = NothingColors.White,
+    surfaceDim = NothingColors.Void,
+    surfaceBright = NothingColors.SurfaceRaised,
+    surfaceContainerLowest = NothingColors.Void,
+    surfaceContainerLow = NothingColors.Surface,
+    surfaceContainer = NothingColors.Surface,
+    surfaceContainerHigh = NothingColors.SurfaceRaised,
+    surfaceContainerHighest = NothingColors.Border,
+    surfaceTint = Color.Transparent,
     surfaceVariant = NothingColors.SurfaceRaised,
     onSurfaceVariant = NothingColors.Muted,
     outline = NothingColors.Border,
-    error = NothingColors.Red
+    error = NothingColors.Alert,
+    onError = NothingColors.Void
 )
 
 private val SilentTypography = Typography(
+    bodySmall = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 13.sp, lineHeight = 19.sp, color = NothingColors.Muted),
     headlineLarge = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        letterSpacing = 2.4.sp,
+        fontSize = 32.sp,
+        letterSpacing = (-1).sp,
         color = NothingColors.White
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        letterSpacing = 1.6.sp,
+        fontSize = 16.sp,
+        letterSpacing = 0.sp,
         color = NothingColors.White
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = 16.sp,
+        lineHeight = 24.sp,
         color = NothingColors.White
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        letterSpacing = 1.2.sp,
+        fontSize = 13.sp,
+        letterSpacing = 0.sp,
         color = NothingColors.Muted
     )
 )

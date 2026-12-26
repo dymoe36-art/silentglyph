@@ -1,5 +1,6 @@
 package app.silentglyph.audio
 
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -17,11 +18,11 @@ import kotlin.random.Random
  * Procedural stereo noise masking generator (zero external audio files needed).
  * Helps passively mask external conversations / transit rumble when earbuds lack hardware ANC.
  */
-class SoundMaskingEngine(private val scope: CoroutineScope) {
+class SoundMaskingEngine(private val context: Context, private val scope: CoroutineScope, private val onError: (String) -> Unit) {
 
     private val sampleRate = 44100
     private var job: Job? = null
-    private var audioTrack: AudioTrack? = null
+    @Volatile private var audioTrack: AudioTrack? = null
 
     @Volatile
     private var currentSound: MaskSound = MaskSound.OFF
@@ -43,14 +44,20 @@ class SoundMaskingEngine(private val scope: CoroutineScope) {
     }
 
     private fun startLoop() {
-        job?.cancel()
-        job = scope.launch(Dispatchers.Default) {
+        val previous = job
+        previous?.cancel()
+        job = scope.launch(Dispatchers.IO) {
+            previous?.join()
+            if (currentSound == MaskSound.OFF) return@launch
+            var ownedTrack: AudioTrack? = null
+            try {
             val minBuf = AudioTrack.getMinBufferSize(
                 sampleRate,
                 AudioFormat.CHANNEL_OUT_STEREO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
-            val bufferSamples = maxOf(minBuf / 2, 4096)
+            check(minBuf > 0) { "AudioTrack buffer unavailable" }
+            val bufferSamples = maxOf(minBuf / 4, 2048) * 2
             val pcm = ShortArray(bufferSamples)
 
             val track = AudioTrack.Builder()
@@ -71,7 +78,10 @@ class SoundMaskingEngine(private val scope: CoroutineScope) {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
+            ownedTrack = track
             audioTrack = track
+            check(track.state == AudioTrack.STATE_INITIALIZED)
+            HeadsetRoutes.protect(track, context) { onError("Аудиовыход изменился. Звук остановлен.") }
             track.play()
 
             // Filter states per channel
@@ -134,12 +144,21 @@ class SoundMaskingEngine(private val scope: CoroutineScope) {
                         pcm[i + 1] = outR.toInt().toShort()
                         i += 2
                     }
-                    track.write(pcm, 0, pcm.size)
+                    var offset = 0
+                    while (isActive && offset < pcm.size) {
+                        val written = track.write(pcm, offset, pcm.size - offset)
+                        check(written > 0) { "AudioTrack write failed: $written" }
+                        offset += written
+                    }
                 }
             } finally {
                 runCatching { track.stop() }
-                runCatching { track.release() }
-                if (audioTrack === track) audioTrack = null
+            }
+            } catch (e: Exception) {
+                if (isActive) onError("Маскировка недоступна: ${e.javaClass.simpleName}")
+            } finally {
+                runCatching { ownedTrack?.release() }
+                if (audioTrack === ownedTrack) audioTrack = null
             }
         }
     }
@@ -159,11 +178,7 @@ class SoundMaskingEngine(private val scope: CoroutineScope) {
     fun stop() {
         currentSound = MaskSound.OFF
         job?.cancel()
-        job = null
-        audioTrack?.let {
-            runCatching { it.stop() }
-            runCatching { it.release() }
-        }
-        audioTrack = null
+        // The worker exclusively owns release; pause unblocks a pending write.
+        audioTrack?.let { runCatching { it.pause(); it.flush() } }
     }
 }

@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-26",
+  "version": "1.1.0",
+  "unit": [
+    {
+      "suite": "app.silentglyph.AudioBehaviorTest",
+      "tests": 11,
+      "failures": 0,
+      "errors": 0
+    },
+    {
+      "suite": "app.silentglyph.VoiceBandFilterTest",
+      "tests": 3,
+      "failures": 0,
+      "errors": 0
+    }
+  ],
+  "instrumented": [
+    {
+      "suite": "app.silentglyph.NavigationTest",
+      "tests": 2,
+      "failures": 0,
+      "errors": 0
+    }
+  ],
+  "emulator": "Android 15 / API 35 x86_64",
+  "lint_errors": [],
+  "lint_warnings": [
+    "UnusedAttribute",
+    "GradleDependency",
+    "GradleDependency",
+    "GradleDependency",
+    "GradleDependency",
+    "GradleDependency",
+    "GradleDependency",
+    "GradleDependency",
+    "GradleDependency"
+  ],
+  "apk_sha256": "76de078803256cdc21ad64b6d3b0b2ce0c94207a6e5f967c713c82df9d80d1eb",
+  "physical_device_test": "pending: no physical Android headset connected"
+}

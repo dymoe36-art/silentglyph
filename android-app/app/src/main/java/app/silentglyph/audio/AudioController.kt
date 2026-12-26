@@ -1,12 +1,20 @@
 package app.silentglyph.audio
 
 import android.content.Context
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import app.silentglyph.model.AppTab
 import app.silentglyph.model.AudioUiState
 import app.silentglyph.model.EqPreset
-import app.silentglyph.model.HardwareAncMode
 import app.silentglyph.model.HeadsetCatalog
 import app.silentglyph.model.HeadsetVendor
 import app.silentglyph.model.MaskSound
@@ -23,87 +31,122 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 
 class AudioController(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val dspEngine = DspEngine()
-    private val maskingEngine = SoundMaskingEngine(scope)
-    private val awarenessEngine = AwarenessEngine(context, scope) { level, triggered ->
-        _state.update { it.copy(micLevel = level, ambientTriggered = triggered) }
-    }
-    private val toolsEngine = HeadsetToolsEngine(context, scope) { status ->
+    private val playbackFocus = PlaybackFocus(context) { stopAll("Звук прерван другим приложением") }
+    private val maskingEngine = SoundMaskingEngine(context, scope, ::onRuntimeFailure)
+    private val awarenessEngine = AwarenessEngine(context, scope,
+        onTelemetry = { level, triggered ->
+            _state.update { it.copy(micLevel = level, ambientTriggered = triggered) }
+        }, onError = ::onRuntimeFailure)
+    private val toolsEngine = HeadsetToolsEngine(context, scope, onError = ::showMessage,
+        acquireFocus = { playbackFocus.acquire("tools") },
+        releaseFocus = { playbackFocus.release("tools") }) { status ->
         _state.update { it.copy(activeToolStatus = status) }
     }
     private var activeAdapter: VendorProtocolAdapter? = null
+    private val mediaSessions = linkedSetOf<Int>()
+    private var foregroundReady = false
+    private var requestedMicrophone = false
+    private var sleepJob: Job? = null
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) stopAll("Наушники отключены. Звук остановлен.")
+        }
+    }
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = refreshHeadset(true)
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = refreshHeadset(true)
+    }
 
     private val _state = MutableStateFlow(AudioUiState())
     val state: StateFlow<AudioUiState> = _state.asStateFlow()
 
     init {
-        _state.update { current ->
-            current.copy(
-                vendorFeatureStates = HeadsetCatalog.profileFor(HeadsetVendor.NOTHING)
-                    .specialToggles
-                    .associate { it.id to it.defaultEnabled }
-            )
-        }
+        ContextCompat.registerReceiver(context, noisyReceiver,
+            IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
         refreshHeadset(applySavedProfile = true)
-        syncEngines()
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+            .registerAudioDeviceCallback(deviceCallback, Handler(Looper.getMainLooper()))
     }
 
     fun refreshHeadset(applySavedProfile: Boolean = false) {
         val info = toolsEngine.inspectActiveHeadset()
         val detectedVendor = HeadsetCatalog.detectVendor(info.name, info.typeLabel)
+        val previous = _state.value.headset
+        val deviceChanged = previous.address != info.address || previous.isHeadsetConnected != info.isHeadsetConnected
+        if (previous.isHeadsetConnected && !info.isHeadsetConnected) stopAll("Наушники отключены. Звук остановлен.")
         var vendorSwitched = false
         _state.update { current ->
-            val saved = if (applySavedProfile && current.autoProfilePerDevice) {
+            val saved = if (deviceChanged && applySavedProfile && current.autoProfilePerDevice) {
                 toolsEngine.loadDeviceProfile(info.address)
             } else null
 
-            vendorSwitched = info.isHeadsetConnected && detectedVendor != current.selectedVendor
-            val nextVendor = if (vendorSwitched) detectedVendor else current.selectedVendor
+            val deviceVendor = saved?.vendor ?: detectedVendor
+            vendorSwitched = deviceChanged && info.isHeadsetConnected && deviceVendor != current.selectedVendor
+            val nextVendor = if (vendorSwitched) deviceVendor else current.selectedVendor
             val profile = HeadsetCatalog.profileFor(nextVendor)
             val applyVendorRec = vendorSwitched && applySavedProfile
 
             val nextShield = saved?.shieldMode ?: if (applyVendorRec) profile.recommendedShield else current.shieldMode
             val nextPreset = saved?.eqPreset ?: if (applyVendorRec) profile.recommendedPreset else current.eqPreset
             val nextCeiling = saved?.volumeCeilingDb ?: if (applyVendorRec) profile.recommendedCeilingDb else current.volumeCeilingDb
-            val nextMask = saved?.maskSound ?: if (applyVendorRec) profile.recommendedMask else current.maskSound
+            val nextMask = if (deviceChanged) MaskSound.OFF else current.maskSound
 
             current.copy(
                 headset = info,
                 selectedVendor = nextVendor,
                 vendorBattery = if (vendorSwitched) VendorBatteryState() else current.vendorBattery,
-                hardwareAncMode = if (vendorSwitched) {
-                    profile.ancModes.firstOrNull() ?: HardwareAncMode.OFF
-                } else current.hardwareAncMode,
-                vendorFeatureStates = if (vendorSwitched) {
-                    profile.specialToggles.associate { it.id to it.defaultEnabled }
-                } else current.vendorFeatureStates,
-                vendorStatusNote = if (vendorSwitched) null else current.vendorStatusNote,
                 shieldMode = nextShield,
                 eqPreset = nextPreset,
-                eqGainsDb = saved?.eqPreset?.gainsDb ?: if (applyVendorRec) profile.recommendedPreset.gainsDb else current.eqGainsDb,
+                eqGainsDb = saved?.eqGainsDb ?: if (applyVendorRec) profile.recommendedPreset.gainsDb else current.eqGainsDb,
                 volumeCeilingDb = nextCeiling,
-                maskSound = nextMask
+                maskSound = nextMask,
+                customEq = saved?.customEq ?: current.customEq
             )
         }
-        if (vendorSwitched || info.isHeadsetConnected || activeAdapter != null) {
+        if (deviceChanged || vendorSwitched) {
             restartVendorTelemetry()
         }
         syncEngines()
     }
 
     fun attachMediaSession(sessionId: Int) {
-        val backend = dspEngine.attachToSession(sessionId, _state.value)
-        _state.update { it.copy(lastAttachedSession = sessionId, dspBackend = backend) }
+        if (sessionId <= 0) return
+        mediaSessions.remove(sessionId)
+        mediaSessions.add(sessionId)
+        _state.update { it.copy(lastAttachedSession = sessionId) }
+        syncEngines()
     }
 
     fun detachMediaSession(sessionId: Int) {
-        if (_state.value.lastAttachedSession == sessionId) {
-            attachMediaSession(0)
+        mediaSessions.remove(sessionId)
+        _state.update { it.copy(lastAttachedSession = mediaSessions.lastOrNull() ?: 0) }
+        syncEngines()
+    }
+
+    fun showMessage(message: String) = _state.update { it.copy(statusToast = message) }
+
+    private fun canStartAudio(): Boolean {
+        if (!_state.value.headset.isHeadsetConnected) {
+            showMessage("Сначала подключите наушники")
+            return false
         }
+        return true
+    }
+
+    private fun canStartMicrophone(): Boolean {
+        if (!canStartAudio()) return false
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            showMessage("Нужен доступ к микрофону")
+            return false
+        }
+        return true
     }
 
     fun setTab(tab: AppTab) = _state.update { it.copy(activeTab = tab) }
@@ -113,13 +156,12 @@ class AudioController(private val context: Context) {
     fun clearToast() = _state.update { it.copy(statusToast = null) }
 
     fun toggleEngine() {
-        _state.update {
-            it.copy(
-                engineEnabled = !it.engineEnabled,
-                statusToast = if (!it.engineEnabled) "ENGINE ONLINE" else "ENGINE BYPASSED"
-            )
+        if (_state.value.engineEnabled) {
+            stopAll()
+        } else if (canStartAudio()) {
+            _state.update { it.copy(engineEnabled = true, runtimeError = null) }
+            syncEngines()
         }
-        syncEngines()
     }
 
     fun cycleShieldMode() {
@@ -128,11 +170,12 @@ class AudioController(private val context: Context) {
     }
 
     fun setShieldMode(mode: ShieldMode) {
+        if (mode != ShieldMode.OFF && !canStartAudio()) return
         _state.update {
             it.copy(
                 engineEnabled = true,
                 shieldMode = mode,
-                statusToast = "SHIELD → ${mode.label}"
+                statusToast = "Коррекция: ${mode.label}"
             )
         }
         persistCurrentProfile()
@@ -140,11 +183,13 @@ class AudioController(private val context: Context) {
     }
 
     fun applyPreset(preset: EqPreset) {
+        if (!canStartAudio()) return
         _state.update {
             it.copy(
                 engineEnabled = true,
                 eqPreset = preset,
                 eqGainsDb = preset.gainsDb,
+                customEq = false,
                 statusToast = "EQ → ${preset.label}"
             )
         }
@@ -153,11 +198,13 @@ class AudioController(private val context: Context) {
     }
 
     fun setEqBand(index: Int, gainDb: Float) {
+        if (index !in _state.value.eqGainsDb.indices || !gainDb.isFinite()) return
         _state.update { current ->
             val updated = current.eqGainsDb.toMutableList()
             updated[index] = gainDb.coerceIn(-12f, 12f)
-            current.copy(eqGainsDb = updated)
+            current.copy(eqGainsDb = updated, customEq = true)
         }
+        persistCurrentProfile()
         syncEngines()
     }
 
@@ -167,31 +214,13 @@ class AudioController(private val context: Context) {
         syncEngines()
     }
 
-    fun setBassBoost(percent: Int) {
-        _state.update { it.copy(bassBoostPercent = percent.coerceIn(0, 100)) }
-        syncEngines()
-    }
-
-    fun setSpatialWidth(percent: Int) {
-        _state.update { it.copy(spatialWidthPercent = percent.coerceIn(0, 100)) }
-        syncEngines()
-    }
-
-    fun toggleMonoDownmix() {
-        _state.update {
-            it.copy(
-                monoDownmixRequested = !it.monoDownmixRequested,
-                statusToast = if (!it.monoDownmixRequested) "WIDTH LOCKED (MONO)" else "STEREO ACTIVE"
-            )
-        }
-        syncEngines()
-    }
-
     fun setMaskSound(sound: MaskSound) {
+        if (sound != MaskSound.OFF && !canStartAudio()) return
         _state.update {
             it.copy(
+                engineEnabled = if (sound != MaskSound.OFF) true else it.engineEnabled,
                 maskSound = sound,
-                statusToast = if (sound == MaskSound.OFF) "MASK STOPPED" else "MASK → ${sound.label}"
+                statusToast = if (sound == MaskSound.OFF) "Фон остановлен" else "Фон: ${sound.label}"
             )
         }
         persistCurrentProfile()
@@ -204,10 +233,12 @@ class AudioController(private val context: Context) {
     }
 
     fun setHearThrough(enabled: Boolean) {
+        if (enabled && !canStartMicrophone()) return
         _state.update {
             it.copy(
+                engineEnabled = if (enabled) true else it.engineEnabled,
                 hearThroughEnabled = enabled,
-                statusToast = if (enabled) "HEAR-THROUGH LIVE" else "HEAR-THROUGH OFF"
+                statusToast = if (enabled) "Микрофон включён в наушниках" else "Микрофон остановлен"
             )
         }
         syncEngines()
@@ -219,10 +250,12 @@ class AudioController(private val context: Context) {
     }
 
     fun setAmbientDuck(enabled: Boolean) {
+        if (enabled && !canStartMicrophone()) return
         _state.update {
             it.copy(
+                engineEnabled = if (enabled) true else it.engineEnabled,
                 ambientDuckEnabled = enabled,
-                statusToast = if (enabled) "AMBIENT DUCK ON" else "AMBIENT DUCK OFF"
+                statusToast = if (enabled) "Приглушение включено" else "Приглушение выключено"
             )
         }
         syncEngines()
@@ -240,77 +273,27 @@ class AudioController(private val context: Context) {
             current.copy(
                 selectedVendor = vendor,
                 vendorBattery = VendorBatteryState(),
-                hardwareAncMode = profile.ancModes.firstOrNull() ?: HardwareAncMode.OFF,
-                vendorFeatureStates = profile.specialToggles.associate { it.id to it.defaultEnabled },
-                vendorStatusNote = null,
                 shieldMode = if (applyRecommendations) profile.recommendedShield else current.shieldMode,
                 eqPreset = nextPreset,
                 eqGainsDb = if (applyRecommendations) nextPreset.gainsDb else current.eqGainsDb,
                 volumeCeilingDb = if (applyRecommendations) profile.recommendedCeilingDb else current.volumeCeilingDb,
-                maskSound = if (applyRecommendations) profile.recommendedMask else current.maskSound,
-                statusToast = "PROFILE → ${vendor.shortBadge}"
+                maskSound = current.maskSound,
+                customEq = if (applyRecommendations) false else current.customEq,
+                statusToast = "Профиль: ${vendor.shortBadge}"
             )
         }
+        persistCurrentProfile()
         restartVendorTelemetry()
         syncEngines()
-    }
-
-    fun setHardwareAnc(mode: HardwareAncMode) {
-        val s = _state.value
-        _state.update { it.copy(hardwareAncMode = mode) }
-        scope.launch(Dispatchers.IO) {
-            val result = VendorAdapterRegistry.adapterFor(s.selectedVendor)
-                .setAncMode(context, s.headset.address, mode)
-            _state.update {
-                it.copy(
-                    vendorStatusNote = result.message,
-                    statusToast = result.message
-                )
-            }
-        }
-    }
-
-    fun setVendorAmbientLevel(level: Int) {
-        val clamped = level.coerceIn(0, 20)
-        val s = _state.value
-        _state.update { it.copy(vendorAmbientLevel = clamped) }
-        scope.launch(Dispatchers.IO) {
-            val result = VendorAdapterRegistry.adapterFor(s.selectedVendor)
-                .setAmbientLevel(context, s.headset.address, clamped)
-            _state.update { it.copy(vendorStatusNote = result.message) }
-        }
-    }
-
-    fun toggleVendorFeature(featureId: String) {
-        val s = _state.value
-        val currentValue = s.vendorFeatureStates[featureId] ?: false
-        val nextValue = !currentValue
-        val updatedFeatures = s.vendorFeatureStates.toMutableMap().apply {
-            this[featureId] = nextValue
-        }
-        val syncDuck = featureId == "apl_conv_duck" || featureId == "sny_speak_chat" || featureId == "sam_voice_detect"
-        _state.update { current ->
-            current.copy(
-                vendorFeatureStates = updatedFeatures,
-                ambientDuckEnabled = if (syncDuck) nextValue else current.ambientDuckEnabled
-            )
-        }
-        if (syncDuck) {
-            syncEngines()
-        }
-        val toggle = s.vendorProfile.specialToggles.firstOrNull { it.id == featureId }
-        if (toggle?.requiresProtocol == true) {
-            scope.launch(Dispatchers.IO) {
-                val result = VendorAdapterRegistry.adapterFor(s.selectedVendor)
-                    .setSpecialFeature(context, s.headset.address, featureId, nextValue)
-                _state.update { it.copy(vendorStatusNote = result.message) }
-            }
-        }
     }
 
     fun restartVendorTelemetry() {
         activeAdapter?.stopTelemetry()
         val s = _state.value
+        if (!s.headset.isHeadsetConnected || s.selectedVendor != HeadsetVendor.AIRPODS) {
+            activeAdapter = null
+            return
+        }
         val adapter = VendorAdapterRegistry.adapterFor(s.selectedVendor)
         activeAdapter = adapter
         adapter.startTelemetry(context, s.headset.address) { batt ->
@@ -318,13 +301,23 @@ class AudioController(private val context: Context) {
         }
     }
 
-    fun runChannelCheck() = toolsEngine.runChannelCheck()
-    fun runWaterDustEject() = toolsEngine.runWaterDustEject()
-    fun runFindMyBuds() = toolsEngine.runFindMyBuds()
+    fun runChannelCheck() {
+        if (!canStartAudio()) return
+        stopAll("Проверка каналов")
+        toolsEngine.runChannelCheck()
+    }
+    fun runFindMyBuds() {
+        if (!canStartAudio()) return
+        stopAll("Поиск наушников")
+        toolsEngine.runFindMyBuds()
+    }
     fun cancelTool() = toolsEngine.cancelTool()
 
     fun executeCommand(id: String) {
         when (id) {
+            "stop_all" -> stopAll()
+            "timer_15" -> setSleepTimer(15)
+            "timer_off" -> setSleepTimer(0)
             "shield_library" -> setShieldMode(ShieldMode.LIBRARY)
             "shield_strict" -> setShieldMode(ShieldMode.STRICT)
             "shield_soft" -> setShieldMode(ShieldMode.LOW)
@@ -343,7 +336,6 @@ class AudioController(private val context: Context) {
             "toggle_duck" -> setAmbientDuck(!_state.value.ambientDuckEnabled)
             "toggle_hear" -> setHearThrough(!_state.value.hearThroughEnabled)
             "tool_lr" -> runChannelCheck()
-            "tool_clean" -> runWaterDustEject()
             "tool_find" -> runFindMyBuds()
             "vendor_nothing" -> selectVendor(HeadsetVendor.NOTHING)
             "vendor_airpods" -> selectVendor(HeadsetVendor.AIRPODS)
@@ -363,14 +355,17 @@ class AudioController(private val context: Context) {
 
     private fun persistCurrentProfile() {
         val s = _state.value
-        if (!s.autoProfilePerDevice) return
+        if (!s.autoProfilePerDevice || !s.headset.isHeadsetConnected) return
         toolsEngine.saveDeviceProfile(
             s.headset.address,
             SavedDeviceProfile(
                 shieldMode = s.shieldMode,
                 eqPreset = s.eqPreset,
                 volumeCeilingDb = s.volumeCeilingDb,
-                maskSound = s.maskSound
+                maskSound = MaskSound.OFF,
+                eqGainsDb = s.eqGainsDb,
+                customEq = s.customEq,
+                vendor = s.selectedVendor
             )
         )
     }
@@ -378,30 +373,93 @@ class AudioController(private val context: Context) {
     private fun syncEngines() {
         val s = _state.value
         val backend = dspEngine.attachToSession(s.lastAttachedSession, s)
-        if (backend != s.dspBackend) {
-            _state.update { it.copy(dspBackend = backend) }
-        }
-        maskingEngine.update(s.maskSound, s.maskVolume)
-        awarenessEngine.update(
-            hearThroughEnabled = s.hearThroughEnabled,
-            hearGain = s.hearThroughGain,
-            duckEnabled = s.ambientDuckEnabled,
-            threshold = s.ambientDuckThreshold
-        )
+        _state.update { it.copy(dspBackend = backend) }
+        if (s.engineEnabled && s.headset.isHeadsetConnected) {
+            try {
+                val wantsMic = s.hearThroughEnabled || s.ambientDuckEnabled
+                if (!foregroundReady || requestedMicrophone != wantsMic) {
+                    requestedMicrophone = wantsMic
+                    ContextCompat.startForegroundService(context, Intent(context, AudioGuardService::class.java))
+                } else {
+                    updateRuntime()
+                }
+                // A newly requested microphone starts only after service type promotion.
 
-        val shouldRunService = s.engineEnabled &&
-            (s.shieldMode != ShieldMode.OFF || s.maskSound != MaskSound.OFF || s.hearThroughEnabled || s.ambientDuckEnabled)
-        runCatching {
-            val intent = Intent(context, AudioGuardService::class.java)
-            if (shouldRunService) {
-                ContextCompat.startForegroundService(context, intent)
-            } else {
-                context.stopService(intent)
+            } catch (e: RuntimeException) {
+                onRuntimeFailure("Не удалось запустить фоновый звук: ${e.javaClass.simpleName}")
             }
+        } else {
+            foregroundReady = false
+            maskingEngine.stop()
+            awarenessEngine.stop()
+            context.stopService(Intent(context, AudioGuardService::class.java))
         }
     }
 
+    fun onForegroundReady() {
+        foregroundReady = true
+        updateRuntime()
+    }
+
+    private fun updateRuntime() {
+        val s = _state.value
+        val active = s.engineEnabled && s.headset.isHeadsetConnected && foregroundReady
+        val needsFocus = active && (s.maskSound != MaskSound.OFF || s.hearThroughEnabled)
+        if (needsFocus && !playbackFocus.acquire()) {
+            stopAll("Аудиовыход занят другим приложением")
+            return
+        }
+        if (!needsFocus && s.activeToolStatus == null) playbackFocus.release()
+        maskingEngine.update(if (active) s.maskSound else MaskSound.OFF, s.maskVolume)
+        awarenessEngine.update(
+            hearThroughEnabled = active && s.hearThroughEnabled,
+            hearGain = s.hearThroughGain,
+            duckEnabled = active && s.ambientDuckEnabled,
+            threshold = s.ambientDuckThreshold
+        )
+    }
+
+    private fun onRuntimeFailure(message: String) {
+        scope.launch {
+            stopAll(message)
+            _state.update { it.copy(runtimeError = message) }
+        }
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        val duration = minutes.coerceIn(0, 120)
+        _state.update { it.copy(sleepMinutesRemaining = duration) }
+        if (duration == 0) return
+        sleepJob = scope.launch {
+            for (remaining in duration downTo 1) {
+                _state.update { it.copy(sleepMinutesRemaining = remaining) }
+                delay(60_000)
+            }
+            stopAll("Таймер завершён. Звук и микрофон остановлены.")
+        }
+    }
+
+    fun stopAll(message: String = "Звук и микрофон остановлены") {
+        sleepJob?.cancel()
+        sleepJob = null
+        _state.update { it.copy(engineEnabled = false, maskSound = MaskSound.OFF,
+            hearThroughEnabled = false, ambientDuckEnabled = false, micLevel = 0f,
+            ambientTriggered = false, activeToolStatus = null, sleepMinutesRemaining = 0, statusToast = message, dspBackend = "OFF") }
+        foregroundReady = false
+        requestedMicrophone = false
+        playbackFocus.releaseAll()
+        toolsEngine.cancelTool()
+        maskingEngine.stop()
+        awarenessEngine.stop()
+        dspEngine.release()
+        context.stopService(Intent(context, AudioGuardService::class.java))
+    }
+
     fun releaseAll() {
+        stopAll()
+        runCatching { context.unregisterReceiver(noisyReceiver) }
+        (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).unregisterAudioDeviceCallback(deviceCallback)
         activeAdapter?.stopTelemetry()
         activeAdapter = null
         maskingEngine.stop()

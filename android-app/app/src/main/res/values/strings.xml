@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">SILENT(0)</string>
+    <string name="tile_shield_label">Leak Shield</string>
+    <string name="notif_channel_name">Audio Guard Engine</string>
+    <string name="notif_channel_desc">Keeps Anti-Leak DSP, masking noise, and ambient awareness active.</string>
+</resources>

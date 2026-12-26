@@ -1,0 +1,1870 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SILENT(0) — Nothing × Raycast Audio UI</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg-oled: #050505;
+      --surface: #0e0e0e;
+      --surface-raised: #171717;
+      --line: #262626;
+      --line-strong: #3b3b3b;
+      --ink: #f5f5f5;
+      --ink-muted: #8c8c8c;
+      --ink-dim: #555555;
+      --red: #d71921;
+      --red-soft: rgba(215, 25, 33, 0.16);
+      --ok: #2ecc71;
+      --amber: #d4a373;
+      --brand-accent: #d71921;
+      --mono: var(--font-mono, ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace);
+      --sans: var(--font-sans, -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      font-family: var(--sans);
+      color: var(--foreground, #f5f5f5);
+      background: transparent;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 336px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+      width: 100%;
+    }
+
+    @media (max-width: 680px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Nothing x Raycast OLED Phone Frame */
+    .phone {
+      background: var(--bg-oled);
+      color: var(--ink);
+      border: 1px solid var(--line-strong);
+      border-radius: 28px;
+      padding: 15px;
+      position: relative;
+      overflow: hidden;
+      font-family: var(--sans);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .phone-dots-bg {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+      background-size: 16px 16px;
+      pointer-events: none;
+    }
+
+    .phone-inner {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .status-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand {
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .brand-accent-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--brand-accent);
+      box-shadow: 0 0 8px var(--brand-accent);
+      flex-shrink: 0;
+    }
+
+    .brand-sub {
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 0.09em;
+      color: var(--ink-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 215px;
+    }
+
+    .armed-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface-raised);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.12em;
+      color: var(--ink);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--red);
+      flex-shrink: 0;
+    }
+    .dot.off { background: var(--ink-dim); }
+    .dot.white { background: var(--ink); }
+    .dot.brand { background: var(--brand-accent); }
+
+    .raycast-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      background: var(--surface-raised);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      padding: 8px 11px;
+      color: var(--ink-muted);
+      font-size: 11.5px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s;
+    }
+    .raycast-bar:hover { border-color: var(--ink); }
+    .raycast-bar .kbd {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--ink);
+      background: var(--bg-oled);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+      padding: 2px 6px;
+    }
+
+    /* Active brand micro-strip on phone */
+    .brand-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 6px 9px;
+      cursor: pointer;
+      color: var(--ink);
+      text-align: left;
+      transition: border-color 0.15s;
+    }
+    .brand-strip:hover { border-color: var(--brand-accent); }
+    .brand-strip-l {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .brand-strip-name {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .brand-strip-r {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .risk-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 2.5px;
+    }
+    .risk-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #262626;
+    }
+    .risk-dot.on.low { background: #2ecc71; }
+    .risk-dot.on.mid { background: #d4a373; }
+    .risk-dot.on.high { background: #d71921; }
+
+    .proto-pill {
+      font-family: var(--mono);
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 2px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface-raised);
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    .proto-pill.spp {
+      color: #2ecc71;
+      border-color: rgba(46, 204, 113, 0.35);
+      background: rgba(46, 204, 113, 0.1);
+    }
+    .proto-pill.ble {
+      color: #60a5fa;
+      border-color: rgba(96, 165, 250, 0.35);
+      background: rgba(96, 165, 250, 0.1);
+    }
+    .proto-pill.dsp {
+      color: #d4a373;
+      border-color: rgba(212, 163, 115, 0.32);
+      background: rgba(212, 163, 115, 0.08);
+    }
+
+    .ring-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 0;
+    }
+
+    .ring-btn {
+      background: transparent;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      position: relative;
+      width: 158px;
+      height: 158px;
+      display: grid;
+      place-items: center;
+    }
+
+    .ring-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .ring-code {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 0.14em;
+      color: var(--ink-muted);
+    }
+
+    .ring-mode {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--ink);
+      margin-top: 2px;
+    }
+
+    .ring-meta {
+      font-family: var(--mono);
+      font-size: 9px;
+      color: #b8b8b8;
+      margin-top: 2px;
+    }
+
+    .ring-desc {
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      text-align: center;
+    }
+
+    .seg-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+
+    .seg-btn {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      font-family: var(--mono);
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      padding: 7px 3px;
+      cursor: pointer;
+      transition: all 0.12s;
+      white-space: nowrap;
+    }
+    .seg-btn:hover { border-color: var(--line-strong); }
+    .seg-btn.active {
+      background: var(--ink);
+      color: #050505;
+      border-color: var(--ink);
+    }
+    .seg-btn.red-active {
+      background: var(--red);
+      color: #ffffff;
+      border-color: var(--red);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .mod-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 9px 10px;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s;
+    }
+    .mod-card.active { border-color: var(--ink); }
+    .mod-card.alert { border-color: var(--red); background: var(--red-soft); }
+
+    .mod-title {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--mono);
+      font-size: 8px;
+      letter-spacing: 0.09em;
+      color: var(--ink-muted);
+    }
+
+    .mod-val {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-top: 5px;
+    }
+
+    .curve-box {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 9px 11px;
+    }
+
+    .curve-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 0.09em;
+      color: var(--ink-muted);
+      margin-bottom: 5px;
+      white-space: nowrap;
+    }
+
+    /* BUDS tab specific */
+    .buds-grid {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 4px;
+    }
+
+    .buds-chip {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 2px;
+      color: var(--ink-muted);
+      font-family: var(--mono);
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: all 0.12s;
+      white-space: nowrap;
+    }
+    .buds-chip:hover { border-color: var(--line-strong); color: var(--ink); }
+    .buds-chip.active {
+      border-color: var(--chip-accent, var(--brand-accent));
+      background: var(--surface-raised);
+      color: var(--ink);
+    }
+    .chip-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .buds-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .buds-name {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .buds-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      flex-wrap: wrap;
+    }
+    .codec-badge {
+      font-family: var(--mono);
+      font-size: 8px;
+      font-weight: 700;
+      padding: 2px 5px;
+      border-radius: 4px;
+      background: var(--bg-oled);
+      border: 1px solid var(--line-strong);
+      color: var(--ink);
+    }
+    .leak-note {
+      font-size: 9.5px;
+      color: var(--ink-muted);
+      line-height: 1.32;
+      margin-top: 5px;
+    }
+
+    .batt-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      margin-top: 7px;
+      padding-top: 7px;
+      border-top: 1px dashed var(--line);
+    }
+    .batt-cell {
+      background: var(--bg-oled);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      padding: 4px 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 8.5px;
+    }
+    .batt-cell span:first-child { color: var(--ink-muted); }
+    .batt-cell span:last-child { color: var(--ink); font-weight: 700; }
+    .demo-tag {
+      font-family: var(--mono);
+      font-size: 7px;
+      color: #60a5fa;
+      border: 1px solid rgba(96, 165, 250, 0.35);
+      border-radius: 3px;
+      padding: 0 3px;
+      margin-left: 4px;
+    }
+
+    .anc-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .anc-btn {
+      flex: 1 1 auto;
+      min-width: 44px;
+      background: var(--bg-oled);
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: var(--ink-muted);
+      font-family: var(--mono);
+      font-size: 8px;
+      font-weight: 700;
+      padding: 5px 4px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .anc-btn.active {
+      background: var(--ink);
+      color: #050505;
+      border-color: var(--ink);
+    }
+
+    .toggle-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .toggle-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-oled);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 6px 8px;
+      color: var(--ink);
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+    }
+    .toggle-item:hover { border-color: var(--line-strong); }
+    .toggle-item .t-label { font-family: var(--mono); font-size: 9px; font-weight: 700; }
+    .toggle-item .t-sub { font-size: 8.5px; color: var(--ink-muted); margin-top: 1px; }
+    .switch-pill {
+      font-family: var(--mono);
+      font-size: 7.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--line-strong);
+      color: var(--ink-muted);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .switch-pill.on {
+      background: var(--brand-accent);
+      border-color: var(--brand-accent);
+      color: #050505;
+    }
+    .switch-pill.on.dark-text { color: #ffffff; }
+
+    .proto-note {
+      font-size: 9px;
+      line-height: 1.35;
+      color: var(--ink-muted);
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      padding: 7px 9px;
+    }
+    .proto-note strong {
+      font-family: var(--mono);
+      font-size: 8px;
+      letter-spacing: 0.08em;
+      color: var(--ink);
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: 7px;
+    }
+    .slider-row label {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 8.5px;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+    }
+    .slider-row label span { color: var(--ink); font-weight: 700; }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--red);
+      cursor: pointer;
+      height: 4px;
+    }
+
+    .tool-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .tool-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      padding: 9px 11px;
+      cursor: pointer;
+      color: var(--ink);
+      width: 100%;
+      text-align: left;
+    }
+    .tool-row:hover { border-color: var(--line-strong); }
+    .tool-t { font-family: var(--mono); font-size: 10px; font-weight: 700; }
+    .tool-s { font-size: 9.5px; color: var(--ink-muted); margin-top: 2px; }
+    .tool-badge {
+      font-family: var(--mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: var(--surface-raised);
+      border: 1px solid var(--line-strong);
+      flex-shrink: 0;
+    }
+
+    .tab-pill {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 3px;
+      background: var(--surface);
+      border: 1px solid var(--line-strong);
+      border-radius: 999px;
+      padding: 3px;
+      margin-top: 2px;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: 0;
+      border-radius: 999px;
+      padding: 7px 2px;
+      font-family: var(--mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--ink-muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab-btn.active {
+      background: var(--ink);
+      color: #050505;
+    }
+
+    /* Raycast modal inside phone */
+    .palette-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.8);
+      z-index: 10;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+    }
+    .palette-overlay.open { display: flex; }
+
+    .palette-card {
+      width: 100%;
+      background: #0d0d0d;
+      border: 1px solid #3f3f3f;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .palette-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .palette-input {
+      flex: 1;
+      background: transparent;
+      border: 0;
+      outline: none;
+      color: var(--ink);
+      font-size: 12px;
+      font-family: var(--sans);
+    }
+
+    .palette-list {
+      max-height: 290px;
+      overflow-y: auto;
+      padding: 6px;
+    }
+
+    .cmd-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      background: transparent;
+      border: 0;
+      border-radius: 9px;
+      padding: 7px 9px;
+      cursor: pointer;
+      color: var(--ink);
+      text-align: left;
+    }
+    .cmd-item:hover { background: var(--surface-raised); }
+    .cmd-cat {
+      font-family: var(--mono);
+      font-size: 7.5px;
+      color: var(--ink-muted);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 1px 4px;
+      margin-right: 6px;
+    }
+    .cmd-sub { font-size: 9.5px; color: var(--ink-muted); margin-top: 1px; }
+    .cmd-key { font-family: var(--mono); font-size: 8.5px; color: var(--ink-dim); flex-shrink: 0; }
+
+    /* Right column: companion spec cards using theme tokens */
+    .side {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .panel {
+      background: var(--card, #111111);
+      color: var(--card-foreground, #f5f5f5);
+      border: 1px solid var(--border, #262626);
+      border-radius: var(--radius, 14px);
+      padding: 14px 15px;
+    }
+
+    .panel-title {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      color: var(--muted-foreground, #8c8c8c);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      margin-bottom: 9px;
+    }
+
+    .panel-title .tag-red {
+      color: #d71921;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .eq-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 7px;
+      font-family: var(--mono);
+      font-size: 9px;
+      color: var(--muted-foreground, #8c8c8c);
+    }
+
+    .brand-chips-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+    }
+    @media (max-width: 480px) {
+      .brand-chips-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .side-brand-chip {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      background: var(--secondary, #1a1a1a);
+      color: var(--muted-foreground, #a3a3a3);
+      border: 1px solid var(--border, #262626);
+      border-radius: 7px;
+      padding: 6px 3px;
+      font-family: var(--mono);
+      font-size: 8.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      transition: all 0.12s;
+    }
+    .side-brand-chip:hover {
+      border-color: var(--chip-accent, #d71921);
+      color: var(--foreground, #f5f5f5);
+    }
+    .side-brand-chip.active {
+      border-color: var(--chip-accent, #d71921);
+      color: var(--foreground, #f5f5f5);
+      box-shadow: inset 0 0 0 1px var(--chip-accent, #d71921);
+    }
+
+    .quick-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    @media (max-width: 480px) {
+      .quick-list { grid-template-columns: 1fr; }
+    }
+
+    .quick-chip {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--secondary, #1a1a1a);
+      color: var(--foreground, #f5f5f5);
+      border: 1px solid var(--border, #262626);
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .quick-chip:hover { border-color: #d71921; }
+    .quick-chip span:last-child { color: var(--muted-foreground, #8c8c8c); font-size: 8.5px; }
+
+    .matrix {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .matrix-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+    .pill-ok, .pill-lim {
+      font-family: var(--mono);
+      font-size: 8px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 2px 5px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .pill-ok { background: rgba(46, 204, 113, 0.14); color: #2ecc71; border: 1px solid rgba(46, 204, 113, 0.35); }
+    .pill-lim { background: rgba(215, 25, 33, 0.15); color: #ff5c62; border: 1px solid rgba(215, 25, 33, 0.38); }
+
+    .toast {
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.09em;
+      color: var(--ink);
+      background: #1a1a1a;
+      border: 1px solid var(--red);
+      border-radius: 999px;
+      padding: 4px 10px;
+      position: absolute;
+      top: 50px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="layout" id="appRoot">
+    <!-- Left: Interactive Nothing × Raycast Phone App -->
+    <div class="phone" aria-label="SILENT(0) Android App Mockup">
+      <div class="phone-dots-bg"></div>
+      <div class="toast" id="toast">SHIELD → STRICT</div>
+
+      <div class="palette-overlay" id="palette">
+        <div class="palette-card">
+          <div class="palette-input-wrap">
+            <span class="dot brand"></span>
+            <input class="palette-input" id="cmdSearch" type="text" placeholder="airpods, sony, leak, brown, eq, duck..." />
+            <button id="closePalette" style="background:none;border:0;color:#8c8c8c;cursor:pointer;font-family:var(--mono);font-size:10px;">ESC</button>
+          </div>
+          <div class="palette-list" id="cmdList"></div>
+        </div>
+      </div>
+
+      <div class="phone-inner">
+        <div class="status-top">
+          <div style="min-width:0;">
+            <div class="brand">
+              <span class="brand-accent-dot"></span>
+              <span>SILENT(0)</span>
+            </div>
+            <div class="brand-sub" id="deviceMeta">BT A2DP · LHDC 5.0 · NOTHING</div>
+          </div>
+          <button class="armed-pill" id="armBtn">
+            <span class="dot" id="armDot"></span>
+            <span id="armText">ARMED</span>
+          </button>
+        </div>
+
+        <button class="raycast-bar" id="openPalette">
+          <span>⌕</span>
+          <span>Brand, shield, preset, mask...</span>
+          <span class="kbd">⌘K</span>
+        </button>
+
+        <button class="brand-strip" id="brandStripBtn" title="Open BUDS profile tab">
+          <div class="brand-strip-l">
+            <span class="dot brand"></span>
+            <span class="brand-strip-name" id="stripName">Nothing Ear / CMF</span>
+          </div>
+          <div class="brand-strip-r">
+            <span class="risk-dots" id="stripRisk"></span>
+            <span class="proto-pill spp" id="stripProto">SPP ADAPTER</span>
+          </div>
+        </button>
+
+        <!-- HOME TAB -->
+        <div id="tab-home">
+          <div class="ring-wrap">
+            <button class="ring-btn" id="ringCycle" title="Click to cycle Anti-Leak Shield">
+              <svg width="158" height="158" viewBox="0 0 170 170" id="glyphSvg">
+                <g id="dotTrack"></g>
+                <path id="seg0" fill="none" stroke-width="7.5" stroke-linecap="round"></path>
+                <path id="seg1" fill="none" stroke-width="7.5" stroke-linecap="round"></path>
+                <path id="seg2" fill="none" stroke-width="7.5" stroke-linecap="round"></path>
+                <circle cx="85" cy="85" r="56" fill="none" stroke="#262626" stroke-width="1"></circle>
+              </svg>
+              <div class="ring-center">
+                <div class="ring-code"><span class="dot" id="ringDot"></span><span id="ringCode">SHIELD 02</span></div>
+                <div class="ring-mode" id="ringMode">STRICT</div>
+                <div class="ring-meta" id="ringMeta">-9.5 dB · CAP -4</div>
+              </div>
+            </button>
+            <div class="ring-desc" id="ringDesc">Anti-bleed notch + compression for transit</div>
+          </div>
+
+          <div class="seg-row" id="shieldBtns" style="margin-top:8px;">
+            <button class="seg-btn" data-mode="OFF">OFF</button>
+            <button class="seg-btn" data-mode="LOW">SOFT</button>
+            <button class="seg-btn active" data-mode="STRICT">STRICT</button>
+            <button class="seg-btn" data-mode="LIBRARY">LIBRARY</button>
+          </div>
+
+          <div class="grid-2" style="margin-top:9px;">
+            <button class="mod-card" id="cardBrown">
+              <div class="mod-title"><span class="dot off" id="brownDot"></span>BROWN MASK</div>
+              <div class="mod-val" id="brownVal">OFF</div>
+            </button>
+            <button class="mod-card" id="cardDuck">
+              <div class="mod-title"><span class="dot off" id="duckDot"></span>AUTO DUCK</div>
+              <div class="mod-val" id="duckVal">OFF</div>
+            </button>
+            <button class="mod-card" id="cardHear">
+              <div class="mod-title"><span class="dot off" id="hearDot"></span>HEAR-THRU</div>
+              <div class="mod-val" id="hearVal">OFF</div>
+            </button>
+            <button class="mod-card active" id="cardEq">
+              <div class="mod-title"><span class="dot white"></span>EQ PRESET</div>
+              <div class="mod-val" id="eqPresetVal">NOTHING(W)</div>
+            </button>
+          </div>
+        </div>
+
+        <!-- BUDS TAB -->
+        <div id="tab-buds" class="hidden" style="display:flex; flex-direction:column; gap:7px;">
+          <div class="buds-grid" id="budsGrid"></div>
+
+          <div class="curve-box" style="padding:8px 10px;">
+            <div class="buds-head">
+              <div>
+                <div class="buds-name">
+                  <span class="dot brand"></span>
+                  <span id="budsName">Nothing Ear / CMF</span>
+                </div>
+                <div class="buds-meta">
+                  <span class="codec-badge" id="budsCodec">LHDC 5.0</span>
+                  <span class="proto-pill spp" id="budsProto">SPP ADAPTER</span>
+                </div>
+              </div>
+              <div style="text-align:right; flex-shrink:0;">
+                <div style="font-family:var(--mono); font-size:7.5px; color:var(--ink-muted); letter-spacing:0.08em;">LEAK RISK</div>
+                <div style="display:flex; align-items:center; justify-content:flex-end; gap:5px; margin-top:3px;">
+                  <span class="risk-dots" id="budsRiskDots"></span>
+                  <span id="budsRiskText" style="font-family:var(--mono); font-size:8.5px; font-weight:700; color:var(--ink);">3/5</span>
+                </div>
+              </div>
+            </div>
+            <div class="leak-note" id="budsLeakNote"></div>
+            <div class="batt-row" id="budsBattRow"></div>
+          </div>
+
+          <div class="curve-box" style="padding:8px 10px;">
+            <div class="curve-hdr" style="margin-bottom:5px;">
+              <span>HARDWARE ANC MODE</span>
+              <span id="budsAncNote" style="color:var(--brand-accent);">SPP ADAPTER</span>
+            </div>
+            <div class="anc-row" id="budsAncRow"></div>
+            <div class="slider-row hidden" id="sonyAmbientWrap" style="margin-top:8px;">
+              <label>SONY AMBIENT LEVEL <span id="sonyAmbientLabel">12 / 20</span></label>
+              <input type="range" id="sonyAmbientSlider" min="0" max="20" step="1" value="12" />
+            </div>
+          </div>
+
+          <div class="curve-box" style="padding:8px 10px;">
+            <div class="curve-hdr" style="margin-bottom:5px;">
+              <span>BRAND FEATURES</span>
+              <span id="budsExtraCut" style="color:#d71921;">4k EXTRA -2.0 dB</span>
+            </div>
+            <div class="toggle-list" id="budsToggles"></div>
+          </div>
+
+          <div class="proto-note" id="budsProtoNote"></div>
+        </div>
+
+        <!-- DSP TAB -->
+        <div id="tab-dsp" class="hidden">
+          <div class="curve-box">
+            <div class="curve-hdr">
+              <span>PRE-EQ + SHIELD + BRAND</span>
+              <span id="dspReadout" style="color:#d71921;">-9.5 dB @ 4k</span>
+            </div>
+            <svg width="100%" height="96" viewBox="0 0 280 96" id="phoneCurve"></svg>
+          </div>
+          <div class="seg-row" style="margin-top:8px; grid-template-columns: repeat(3, 1fr);" id="presetRow">
+            <button class="seg-btn" data-preset="ANTI_LEAK">ANTI-LEAK</button>
+            <button class="seg-btn active" data-preset="NOTHING_WARM">NOTHING(W)</button>
+            <button class="seg-btn" data-preset="METRO_MASK">METRO</button>
+            <button class="seg-btn" data-preset="VOICE_CLARITY">VOICE</button>
+            <button class="seg-btn" data-preset="NIGHT_SOFT">NIGHT</button>
+            <button class="seg-btn" data-preset="FLAT">FLAT</button>
+          </div>
+          <div class="slider-row">
+            <label>VOLUME GUARD CEILING <span id="ceilLabel">-3.0 dB</span></label>
+            <input type="range" id="ceilSlider" min="-12" max="0" step="0.5" value="-3" />
+          </div>
+          <div class="slider-row">
+            <label>BASS BODY BOOST <span id="bassLabel">25%</span></label>
+            <input type="range" id="bassSlider" min="0" max="100" step="5" value="25" />
+          </div>
+          <div style="font-family:var(--mono); font-size:8.5px; color:var(--ink-muted); margin-top:8px; display:flex; justify-content:space-between;">
+            <span>ACTIVE BRAND OFFSET</span>
+            <span id="dspBrandOffset" style="color:var(--ink);">NOTHING · 4k -2.0 dB</span>
+          </div>
+        </div>
+
+        <!-- MASK TAB -->
+        <div id="tab-mask" class="hidden">
+          <div class="curve-box">
+            <div class="curve-hdr">
+              <span>WEB AUDIO LIVE MASK</span>
+              <span id="maskLiveTag">STOPPED</span>
+            </div>
+            <div class="seg-row" style="grid-template-columns: repeat(5, 1fr);" id="maskBtns">
+              <button class="seg-btn active" data-mask="OFF">OFF</button>
+              <button class="seg-btn" data-mask="BROWN">BR</button>
+              <button class="seg-btn" data-mask="PINK">PK</button>
+              <button class="seg-btn" data-mask="CABIN">CB</button>
+              <button class="seg-btn" data-mask="RAIN">RN</button>
+            </div>
+            <div class="slider-row">
+              <label>MASK LEVEL <span id="maskVolLabel">28%</span></label>
+              <input type="range" id="maskVolSlider" min="5" max="80" step="1" value="28" />
+            </div>
+          </div>
+          <div class="curve-box" style="margin-top:8px;">
+            <div class="curve-hdr">
+              <span>MIC AWARENESS</span>
+              <span>NS + AEC + AGC</span>
+            </div>
+            <div style="font-size:10px; color:#8c8c8c; line-height:1.4;">
+              На Android использует встроенные аппаратные NoiseSuppressor, AcousticEchoCanceler и полосовой фильтр речи 250–3400 Гц.
+            </div>
+          </div>
+        </div>
+
+        <!-- TOOLS TAB -->
+        <div id="tab-tools" class="hidden tool-stack">
+          <button class="tool-row" id="toolLr">
+            <div><div class="tool-t">L / R STEREO CHECK</div><div class="tool-s">440 / 523 / 659 Hz test tone</div></div>
+            <span class="tool-badge">RUN</span>
+          </button>
+          <button class="tool-row" id="toolClean">
+            <div><div class="tool-t">WATER / DUST EJECT</div><div class="tool-s">165 Hz pulsed sweep</div></div>
+            <span class="tool-badge">4S</span>
+          </button>
+          <button class="tool-row" id="toolFind">
+            <div><div class="tool-t">FIND MY BUDS CHIRP</div><div class="tool-s">Remove buds before ping</div></div>
+            <span class="tool-badge">PING</span>
+          </button>
+          <button class="tool-row" id="toolTile">
+            <div><div class="tool-t">QUICK SETTINGS TILE</div><div class="tool-s">1-tap Leak Shield toggle in shade</div></div>
+            <span class="tool-badge">READY</span>
+          </button>
+        </div>
+
+        <div class="tab-pill">
+          <button class="tab-btn active" data-tab="home">HOME</button>
+          <button class="tab-btn" data-tab="buds">BUDS</button>
+          <button class="tab-btn" data-tab="dsp">DSP</button>
+          <button class="tab-btn" data-tab="mask">MASK</button>
+          <button class="tab-btn" data-tab="tools">TOOLS</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Live Acoustic Response + Brand Profiles + Raycast Actions + Reality Check -->
+    <div class="side">
+      <div class="panel">
+        <div class="panel-title">
+          <span>ANTI-LEAK CURVE</span>
+          <span class="tag-red" id="sideBadge">STRICT · -9.5 dB</span>
+        </div>
+        <svg width="100%" height="136" viewBox="0 0 380 136" id="sideCurve"></svg>
+        <div class="eq-legend">
+          <span>— — Raw EQ</span>
+          <span style="color:var(--foreground,#f5f5f5);">━━ Effective (Shield+Brand)</span>
+          <span style="color:#d71921;">▮ Leak Zone 2–8 kHz</span>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <span>BRAND PROFILES</span>
+          <span id="sideBrandMeta">NOTHING · 3/5</span>
+        </div>
+        <div class="brand-chips-grid" id="sideBrandGrid"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <span>RAYCAST QUICK COMMANDS</span>
+          <span>CLICK OR ⌘K</span>
+        </div>
+        <div class="quick-list">
+          <button class="quick-chip" data-cmd="shield_library"><span>Library Shield</span><span>-11 dB</span></button>
+          <button class="quick-chip" data-cmd="shield_strict"><span>Strict Transit</span><span>-7.5 dB</span></button>
+          <button class="quick-chip" data-cmd="mask_brown"><span>Brown Mask</span><span>LIVE</span></button>
+          <button class="quick-chip" data-cmd="mask_cabin"><span>Cabin Hum</span><span>LIVE</span></button>
+          <button class="quick-chip" data-cmd="brand_airpods"><span>AirPods Open</span><span>-15 dB</span></button>
+          <button class="quick-chip" data-cmd="tool_lr"><span>L/R Check</span><span>TONE</span></button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-title">
+          <span>REALITY CHECK</span>
+          <span>NO ROOT · API 28+</span>
+        </div>
+        <div class="matrix">
+          <div class="matrix-row"><span class="pill-ok">WORKS</span><span>Срез 2–8 кГц + поправка бренда + компрессия и лимитер через <code>DynamicsProcessing</code>.</span></div>
+          <div class="matrix-row"><span class="pill-ok">WORKS</span><span>Профили 10+ брендов, маскировка (Brown/Pink/Cabin/Rain), Hear-Through и QS Tile.</span></div>
+          <div class="matrix-row"><span class="pill-lim">LIMIT</span><span>AirPods ANC заблокирован приватным AAP L2CAP — открыт только BLE <code>0x004C</code> battery scan.</span></div>
+          <div class="matrix-row"><span class="pill-lim">LIMIT</span><span>Программный ANC на пассивных наушниках и 0 дБ наружу на открытом корпусе физически невозможны.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const FREQS = ["31","63","125","250","500","1k","2k","4k","8k","16k"];
+
+    const SHIELDS = {
+      OFF:     { code:"00", desc:"Bypass leakage attenuation", leak:0,    cap:0,    seg:0, offsets:[0,0,0,0,0,0,0,0,0,0] },
+      LOW:     { code:"01", desc:"Mild 2–6 kHz trim for quiet offices", leak:-3.5, cap:-1.5, seg:1, offsets:[0,0.5,0.5,0,0,-0.5,-2,-3.5,-2.5,-1.5] },
+      STRICT:  { code:"02", desc:"Anti-bleed notch + compression for transit", leak:-7.5, cap:-4.0, seg:2, offsets:[-0.5,1,1,0.5,0,-1.5,-4.5,-7.5,-6,-3.5] },
+      LIBRARY: { code:"03", desc:"Maximum privacy near silent neighbors", leak:-11.0, cap:-7.5, seg:3, offsets:[-1.5,1,1.5,1,0,-3,-7,-11,-9.5,-6] }
+    };
+
+    const PRESETS = {
+      ANTI_LEAK:     { label:"ANTI-LEAK", gains:[1.5,2,1,0,0,-1,-3,-4.5,-3.5,-2] },
+      NOTHING_WARM:  { label:"NOTHING(W)", gains:[3,2.5,0.5,-1,0,1,0.5,-0.5,1,1.5] },
+      METRO_MASK:    { label:"METRO", gains:[4,3.5,2,0.5,-0.5,0.5,1,-1.5,-2,-1.5] },
+      VOICE_CLARITY: { label:"VOICE", gains:[-4,-2.5,-1,1.5,3,3.5,1.5,-1,-2.5,-3] },
+      NIGHT_SOFT:    { label:"NIGHT", gains:[1,1.5,0.5,0,0.5,0,-2,-4,-5,-4] },
+      FLAT:          { label:"FLAT", gains:[0,0,0,0,0,0,0,0,0,0] }
+    };
+
+    // Mirrors HeadsetCatalog in VendorModels.kt
+    const BRANDS = {
+      NOTHING: {
+        short:"NOTHING", name:"Nothing Ear / CMF", accent:"#d71921",
+        transport:"BT A2DP", codec:"LHDC 5.0", risk:3, riskLabel:"3/5",
+        leakageNote:"Vented shell — mild 3–6 kHz leak above 70% vol.",
+        proto:"SPP ADAPTER", protoKind:"spp",
+        ancTag:"SPP ADAPTER",
+        ancModes:["ANC MAX","ANC MID","ANC LOW","ADAPT","TRANS","OFF"],
+        defaultAnc:"ANC MAX",
+        recommendedShield:"STRICT", recommendedPreset:"NOTHING_WARM", recommendedCeiling:-3.0,
+        extraOffsetsDb:[0.5,0.5,0,0,0,-0.5,-1.5,-2.0,-1.0,0],
+        battery:{ left:"92%", right:"88%", case:"64%", demo:"DEMO · SPP" },
+        protoNote:"<strong>RFCOMM SPP:</strong> adapter ready for ANC, Bass Enhance, Low Lag & L/R/Case telemetry. Exact opcodes vary by Ear(1/2/a/2024/CMF) firmware.",
+        toggles:[
+          { id:"nth_bass", label:"Bass Enhance", sub:"Sub-bass lift for lower perceived vol", def:true },
+          { id:"nth_lag", label:"Low Lag Mode", sub:"Game / video latency hint (SPP)", def:false },
+          { id:"nth_inear", label:"In-Ear Pause", sub:"Auto-pause when removed", def:true }
+        ]
+      },
+      AIRPODS: {
+        short:"AIRPODS", name:"Apple AirPods", accent:"#f5f5f5",
+        transport:"BT A2DP", codec:"AAC 256k", risk:5, riskLabel:"5/5 OPEN-FIT",
+        leakageNote:"Open-fit AirPods 2/3/4 leak strongly at 2–6 kHz. Heavy Anti-Leak notch active.",
+        proto:"BLE BATTERY", protoKind:"ble",
+        ancTag:"LOCKED AAP",
+        ancModes:["ANC MAX","ADAPT","TRANS","OFF"],
+        defaultAnc:"ANC MAX",
+        recommendedShield:"LIBRARY", recommendedPreset:"ANTI_LEAK", recommendedCeiling:-5.5,
+        extraOffsetsDb:[1.5,1.5,0.5,0,-0.5,-1.5,-3.5,-4.0,-3.0,-1.5],
+        battery:{ left:"84%", right:"81%", case:"52%", demo:"DEMO · BLE 0x004C" },
+        protoNote:"<strong>BLE 0x004C / LOCKED AAP:</strong> parses L/R/Case battery & lid state without root. Hardware ANC uses private AAP L2CAP (0x1001) — use stem press.",
+        toggles:[
+          { id:"apl_guard", label:"Open-Fit Guard", sub:"Extra -4.0 dB peak sibilance cut", def:true },
+          { id:"apl_ble", label:"BLE 0x004C Scan", sub:"Decode proximity battery frames", def:true },
+          { id:"apl_duck", label:"Conv. Duck", sub:"Mic replacement for Conv. Awareness", def:false }
+        ]
+      },
+      SONY: {
+        short:"SONY", name:"Sony WF/WH-1000XM5", accent:"#d4a373",
+        transport:"BT A2DP", codec:"LDAC 990k", risk:2, riskLabel:"2/5 SEALED",
+        leakageNote:"Deep silicone/foam seal keeps bleed low. Mild notch preserves LDAC clarity.",
+        proto:"SPP ADAPTER", protoKind:"spp",
+        ancTag:"SPP v1/v2",
+        ancModes:["ANC MAX","TRANS","OFF"],
+        defaultAnc:"ANC MAX",
+        ambientLevelSupported:true,
+        recommendedShield:"LOW", recommendedPreset:"FLAT", recommendedCeiling:-2.0,
+        extraOffsetsDb:[0,0,0,0,0,0,-0.5,-1.5,-1.0,0],
+        battery:{ left:"96%", right:"94%", case:"78%", demo:"DEMO · SPP" },
+        protoNote:"<strong>SONY SPP v1/v2:</strong> UUIDs mapped for Ambient Level (0–20) & ANC toggle. Falls back safely to DSP if Sony app holds socket.",
+        toggles:[
+          { id:"sny_chat", label:"Speak-to-Chat", sub:"Software voice-duck mirrors Sony", def:false },
+          { id:"sny_ldac", label:"LDAC Clarity", sub:"Keep treble open above 10 kHz", def:true }
+        ]
+      },
+      BUDS: {
+        short:"BUDS", name:"Galaxy Buds3 Pro", accent:"#4f8ef7",
+        transport:"BT A2DP", codec:"SSC / AAC", risk:3, riskLabel:"3/5",
+        leakageNote:"Open-fit Buds3 leak more than Pro/2. Adaptive notch balances warmth & privacy.",
+        proto:"SPP ADAPTER", protoKind:"spp",
+        ancTag:"SPP 0xFD/DD",
+        ancModes:["ANC MAX","ADAPT","TRANS","OFF"],
+        defaultAnc:"ADAPT",
+        recommendedShield:"STRICT", recommendedPreset:"ANTI_LEAK", recommendedCeiling:-3.5,
+        extraOffsetsDb:[0.5,0.5,0,0,0,-0.5,-1.5,-2.5,-2.0,-0.5],
+        battery:{ left:"89%", right:"87%", case:"71%", demo:"DEMO · SPP" },
+        protoNote:"<strong>SAMSUNG RFCOMM:</strong> SOM/EOM framing (0xFD / 0xDD) included for ANC, Ambient Sound, Touch Lock & battery telemetry.",
+        toggles:[
+          { id:"sam_voice", label:"Voice Detect", sub:"Auto-drop media on speech", def:false },
+          { id:"sam_lock", label:"Touch Lock", sub:"Block accidental taps via SPP", def:false }
+        ]
+      },
+      SOUNDCORE: {
+        short:"ANKER", name:"Liberty / Space", accent:"#38bdf8",
+        transport:"BT A2DP", codec:"LDAC / AAC", risk:2, riskLabel:"2/5",
+        leakageNote:"Bass-forward tuning can mask highs; gentle treble cap lowers nearby audibility.",
+        proto:"ACOUSTIC DSP", protoKind:"dsp",
+        ancTag:"VENDOR APP",
+        ancModes:["ANC MAX","TRANS","OFF"],
+        defaultAnc:"ANC MAX",
+        recommendedShield:"LOW", recommendedPreset:"NIGHT_SOFT", recommendedCeiling:-3.0,
+        extraOffsetsDb:[-1.0,-0.5,0,0,0,0,-1.0,-2.0,-1.5,-1.0],
+        battery:null,
+        protoNote:"<strong>ACOUSTIC DSP:</strong> Anti-Leak preset + limiter active. Hardware HearID / ANC modes stay in Soundcore app.",
+        toggles:[
+          { id:"ank_sub", label:"Tame Sub-Boom", sub:"Reduce rumble vibration leakage", def:true },
+          { id:"ank_sleep", label:"Sleep Limiter", sub:"Softer transients for bedtime", def:false }
+        ]
+      },
+      XIAOMI: {
+        short:"XIAOMI", name:"Redmi / Xiaomi Buds", accent:"#ff6900",
+        transport:"BT A2DP", codec:"LHDC / AAC", risk:3, riskLabel:"3/5",
+        leakageNote:"Compact stem buds peak around 3–5 kHz; notch cuts harsh vocal bleed.",
+        proto:"ACOUSTIC DSP", protoKind:"dsp",
+        ancTag:"VENDOR APP",
+        ancModes:["ANC MAX","ADAPT","TRANS","OFF"],
+        defaultAnc:"ANC MAX",
+        recommendedShield:"STRICT", recommendedPreset:"ANTI_LEAK", recommendedCeiling:-3.5,
+        extraOffsetsDb:[0.5,0.5,0,0,0,-0.5,-1.5,-2.0,-1.5,-1.0],
+        battery:null,
+        protoNote:"<strong>ACOUSTIC DSP:</strong> tuned for Redmi/Xiaomi stem acoustics. Hardware ANC managed via Xiaomi Earbuds app.",
+        toggles:[
+          { id:"xmi_4k", label:"Tame 4 kHz Peak", sub:"Cut sharp vocal leakage", def:true },
+          { id:"xmi_metro", label:"Metro Mask Boost", sub:"Pair with Brown noise in subway", def:false }
+        ]
+      },
+      HUAWEI: {
+        short:"HUAWEI", name:"Huawei FreeBuds", accent:"#e63946",
+        transport:"BT A2DP", codec:"LDAC / L2HC", risk:4, riskLabel:"4/5 OPEN",
+        leakageNote:"Open-fit FreeBuds (3/4/5) behave like AirPods — strong mid-high bleed.",
+        proto:"ACOUSTIC DSP", protoKind:"dsp",
+        ancTag:"VENDOR APP",
+        ancModes:["ANC MAX","ADAPT","TRANS","OFF"],
+        defaultAnc:"ADAPT",
+        recommendedShield:"LIBRARY", recommendedPreset:"ANTI_LEAK", recommendedCeiling:-4.5,
+        extraOffsetsDb:[1.0,1.0,0.5,0,-0.5,-1.0,-2.5,-3.5,-2.5,-1.0],
+        battery:null,
+        protoNote:"<strong>ACOUSTIC DSP:</strong> open-fit FreeBuds geometry compensation. Hardware ANC managed in AI Life.",
+        toggles:[
+          { id:"hw_open", label:"Open-Fit Privacy", sub:"Compensates semi-open leak", def:true }
+        ]
+      },
+      BOSE: {
+        short:"BOSE", name:"Bose QuietComfort", accent:"#e5e5e5",
+        transport:"BT A2DP", codec:"aptX / AAC", risk:1, riskLabel:"1/5 SEALED",
+        leakageNote:"Strong passive isolation on QC earcups. Minimal EQ cut keeps richness.",
+        proto:"ACOUSTIC DSP", protoKind:"dsp",
+        ancTag:"EARCUP BTN",
+        ancModes:["ANC MAX","TRANS","OFF"],
+        defaultAnc:"ANC MAX",
+        recommendedShield:"LOW", recommendedPreset:"NOTHING_WARM", recommendedCeiling:-2.0,
+        extraOffsetsDb:[0,0,0,0,0,0,-0.5,-1.0,-0.5,0],
+        battery:null,
+        protoNote:"<strong>ACOUSTIC DSP:</strong> low-bleed preset & volume guard. Aware/Quiet modes controlled via earcup button or Bose app.",
+        toggles:[
+          { id:"bse_flight", label:"Flight Masking", sub:"Cabin drone for long-haul", def:false }
+        ]
+      },
+      JBL: {
+        short:"JBL", name:"JBL Tour / Tune", accent:"#ff5a1f",
+        transport:"BT A2DP", codec:"SBC / AAC", risk:3, riskLabel:"3/5",
+        leakageNote:"Punchy V-shaped highs can hiss quietly in silent rooms. Trim 4–10 kHz.",
+        proto:"ACOUSTIC DSP", protoKind:"dsp",
+        ancTag:"VENDOR APP",
+        ancModes:["ANC MAX","TRANS","OFF"],
+        defaultAnc:"ANC MAX",
+        recommendedShield:"STRICT", recommendedPreset:"ANTI_LEAK", recommendedCeiling:-3.5,
+        extraOffsetsDb:[-0.5,0,0,0,0,-0.5,-1.5,-2.5,-2.5,-1.5],
+        battery:null,
+        protoNote:"<strong>ACOUSTIC DSP:</strong> trims JBL treble peak. TalkThru / Ambient Aware stay in JBL Headphones app.",
+        toggles:[
+          { id:"jbl_deess", label:"De-Ess Highs", sub:"Reduce bright cymbal hiss", def:true }
+        ]
+      },
+      WIRED: {
+        short:"WIRED", name:"3.5mm / USB-C DAC", accent:"#2ecc71",
+        transport:"WIRED DAC", codec:"PCM 48 kHz", risk:2, riskLabel:"2/5 IEM",
+        leakageNote:"Zero Bluetooth latency — ideal for Hear-Through & exact limiter control.",
+        proto:"ACOUSTIC DSP", protoKind:"dsp",
+        ancTag:"PASSIVE IEM",
+        ancModes:["OFF"],
+        defaultAnc:"OFF",
+        recommendedShield:"LOW", recommendedPreset:"FLAT", recommendedCeiling:-2.0,
+        extraOffsetsDb:[0,0,0,0,0,0,0,0,0,0],
+        battery:null,
+        protoNote:"<strong>ACOUSTIC DSP:</strong> lowest possible stock-Android latency for Hear-Through & DynamicsProcessing.",
+        toggles:[
+          { id:"wir_mon", label:"Monitor Safe Mode", sub:"Low-latency pass-through ready", def:true }
+        ]
+      }
+    };
+
+    const BRAND_ORDER = ["NOTHING","AIRPODS","SONY","BUDS","SOUNDCORE","XIAOMI","HUAWEI","BOSE","JBL","WIRED"];
+
+    const COMMANDS = [
+      ...BRAND_ORDER.map((k, idx) => ({
+        id: "brand_" + k.toLowerCase(),
+        cat: "BRAND",
+        title: `Profile: ${BRANDS[k].name}`,
+        sub: `${BRANDS[k].codec} · Risk ${BRANDS[k].risk}/5 · ${BRANDS[k].proto}`,
+        key: `B${idx}`
+      })),
+      { id:"shield_library", cat:"SHIELD", title:"Leak Shield: LIBRARY", sub:"Max -11 dB bleed cut", key:"⌘1" },
+      { id:"shield_strict",  cat:"SHIELD", title:"Leak Shield: STRICT",  sub:"Transit & office notch", key:"⌘2" },
+      { id:"shield_soft",    cat:"SHIELD", title:"Leak Shield: SOFT",    sub:"Mild sibilance trim", key:"⌘3" },
+      { id:"shield_off",     cat:"SHIELD", title:"Leak Shield: OFF",     sub:"Bypass anti-leak DSP", key:"⌘0" },
+      { id:"preset_nothing", cat:"DSP",    title:"EQ: Nothing(W)",       sub:"Warm punch & crisp highs", key:"E2" },
+      { id:"preset_anti",    cat:"DSP",    title:"EQ: Anti-Leak",        sub:"Recessed 2–8 kHz curve", key:"E1" },
+      { id:"preset_metro",   cat:"DSP",    title:"EQ: Metro Mask",       sub:"Sub-bass lift", key:"E3" },
+      { id:"preset_flat",    cat:"DSP",    title:"EQ: Flat",             sub:"Neutral 0 dB", key:"E0" },
+      { id:"mask_brown",     cat:"MASK",   title:"Mask: Brown Noise",    sub:"Live Web Audio rumble", key:"M1" },
+      { id:"mask_pink",      cat:"MASK",   title:"Mask: Pink Noise",     sub:"Balanced chatter mask", key:"M2" },
+      { id:"mask_cabin",     cat:"MASK",   title:"Mask: Cabin Hum",      sub:"Airplane / train drone", key:"M3" },
+      { id:"mask_rain",      cat:"MASK",   title:"Mask: Soft Rain",      sub:"Filtered organic rain", key:"M4" },
+      { id:"mask_off",       cat:"MASK",   title:"Mask: Stop",           sub:"Silence masking audio", key:"M0" },
+      { id:"toggle_duck",    cat:"MIC",    title:"Toggle Ambient Duck",  sub:"Lower volume on speech", key:"A1" },
+      { id:"toggle_hear",    cat:"MIC",    title:"Toggle Hear-Through",  sub:"Voice bandpass mic", key:"A2" },
+      { id:"tool_lr",        cat:"TOOL",   title:"L/R Channel Check",    sub:"Left / Right / Center tone", key:"T1" }
+    ];
+
+    const toggleState = {};
+    Object.values(BRANDS).forEach(b => b.toggles.forEach(t => { toggleState[t.id] = t.def; }));
+
+    const state = {
+      armed: true,
+      brand: "NOTHING",
+      ancMode: "ANC MAX",
+      sonyAmbient: 12,
+      shield: "STRICT",
+      preset: "NOTHING_WARM",
+      ceiling: -3.0,
+      bass: 25,
+      mask: "OFF",
+      maskVol: 0.28,
+      duck: false,
+      hear: false,
+      tab: "home"
+    };
+
+    // Draw dot-track ring
+    const dotTrack = document.getElementById("dotTrack");
+    for (let deg = 0; deg < 360; deg += 12) {
+      const r = (deg * Math.PI) / 180;
+      const cx = 85 + Math.cos(r) * 80;
+      const cy = 85 + Math.sin(r) * 80;
+      const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      c.setAttribute("cx", cx.toFixed(1));
+      c.setAttribute("cy", cy.toFixed(1));
+      c.setAttribute("r", deg % 36 === 0 ? "1.6" : "1");
+      c.setAttribute("fill", deg % 36 === 0 ? "#525252" : "#242424");
+      dotTrack.appendChild(c);
+    }
+
+    function arcPath(cx, cy, r, startDeg, endDeg) {
+      const rad = d => (d * Math.PI) / 180;
+      const x1 = cx + r * Math.cos(rad(startDeg));
+      const y1 = cy + r * Math.sin(rad(startDeg));
+      const x2 = cx + r * Math.cos(rad(endDeg));
+      const y2 = cy + r * Math.sin(rad(endDeg));
+      const large = endDeg - startDeg > 180 ? 1 : 0;
+      return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+    }
+    const segAngles = [[-225, -123], [-105, -3], [15, 117]];
+    segAngles.forEach((a, i) => {
+      document.getElementById("seg" + i).setAttribute("d", arcPath(85, 85, 69, a[0], a[1]));
+    });
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove("show"), 1600);
+    }
+
+    function renderRiskDots(risk) {
+      const level = risk >= 4 ? "high" : risk >= 3 ? "mid" : "low";
+      return Array.from({ length: 5 }, (_, i) =>
+        `<span class="risk-dot ${i < risk ? "on " + level : ""}"></span>`
+      ).join("");
+    }
+
+    function selectBrand(key, announce = true) {
+      const b = BRANDS[key];
+      if (!b) return;
+      state.brand = key;
+      state.shield = b.recommendedShield;
+      state.preset = b.recommendedPreset;
+      state.ceiling = b.recommendedCeiling;
+      state.ancMode = b.defaultAnc;
+      state.armed = true;
+      document.getElementById("ceilSlider").value = String(b.recommendedCeiling);
+      const total4k = SHIELDS[state.shield].offsets[7] + b.extraOffsetsDb[7];
+      if (announce) showToast(`${b.short} · ${total4k.toFixed(1)} dB @ 4k`);
+      render();
+    }
+
+    function renderCurve(svgId, width, height, padX, padY) {
+      const svg = document.getElementById(svgId);
+      const raw = PRESETS[state.preset].gains;
+      const bOff = state.armed ? BRANDS[state.brand].extraOffsetsDb : SHIELDS.OFF.offsets;
+      const sOff = state.armed ? SHIELDS[state.shield].offsets : SHIELDS.OFF.offsets;
+      const eff = raw.map((g, i) => Math.max(-15, Math.min(12, g + sOff[i] + bOff[i])));
+
+      const w = width - padX * 2;
+      const h = height - padY * 2;
+      const zeroY = padY + h / 2 - 4;
+      const stepX = w / (raw.length - 1);
+      const yOf = db => zeroY - (Math.max(-15, Math.min(12, db)) / 15) * (h * 0.44);
+
+      const leakX1 = padX + stepX * 5.6;
+      const leakX2 = padX + stepX * 8.4;
+
+      const rawPts = raw.map((g, i) => `${(padX + i * stepX).toFixed(1)},${yOf(g).toFixed(1)}`).join(" ");
+      const effPts = eff.map((g, i) => `${(padX + i * stepX).toFixed(1)},${yOf(g).toFixed(1)}`).join(" ");
+
+      const labels = svgId === "sideCurve"
+        ? FREQS.map((f, i) => `<text x="${(padX + i * stepX).toFixed(1)}" y="${height - 4}" text-anchor="middle" fill="${i>=6&&i<=8?'#d71921':'#737373'}" font-family="ui-monospace,monospace" font-size="8.5">${f}</text>`).join("")
+        : "";
+
+      const accent = BRANDS[state.brand].accent;
+      const dots = eff.map((g, i) =>
+        `<circle cx="${(padX + i * stepX).toFixed(1)}" cy="${yOf(g).toFixed(1)}" r="${svgId==='sideCurve'?3:2.3}" fill="${i>=6&&i<=8?'#d71921':accent}" />`
+      ).join("");
+
+      svg.innerHTML = `
+        <defs>
+          <linearGradient id="leakGrad_${svgId}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#d71921" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="#d71921" stop-opacity="0.02" />
+          </linearGradient>
+        </defs>
+        <rect x="${leakX1}" y="${padY}" width="${leakX2 - leakX1}" height="${h - 4}" fill="url(#leakGrad_${svgId})" rx="4" />
+        <line x1="${padX}" y1="${zeroY}" x2="${width - padX}" y2="${zeroY}" stroke="#333333" stroke-dasharray="4 4" stroke-width="1" />
+        <polyline points="${rawPts}" fill="none" stroke="#666666" stroke-width="1.3" stroke-dasharray="4 4" />
+        <polyline points="${effPts}" fill="none" stroke="#f5f5f5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
+        ${dots}
+        ${labels}
+      `;
+    }
+
+    function renderBrandSelectors() {
+      const budsGrid = document.getElementById("budsGrid");
+      const sideGrid = document.getElementById("sideBrandGrid");
+      budsGrid.innerHTML = BRAND_ORDER.map(k => {
+        const b = BRANDS[k];
+        return `<button class="buds-chip ${state.brand===k?"active":""}" data-brand="${k}" style="--chip-accent:${b.accent}">
+          <span class="chip-dot" style="background:${b.accent}"></span>
+          <span>${b.short}</span>
+        </button>`;
+      }).join("");
+      sideGrid.innerHTML = BRAND_ORDER.map(k => {
+        const b = BRANDS[k];
+        return `<button class="side-brand-chip ${state.brand===k?"active":""}" data-brand="${k}" style="--chip-accent:${b.accent}">
+          <span class="chip-dot" style="background:${b.accent}; width:5px; height:5px;"></span>
+          <span>${b.short}</span>
+        </button>`;
+      }).join("");
+
+      budsGrid.querySelectorAll("[data-brand]").forEach(btn => {
+        btn.addEventListener("click", () => selectBrand(btn.dataset.brand));
+      });
+      sideGrid.querySelectorAll("[data-brand]").forEach(btn => {
+        btn.addEventListener("click", () => selectBrand(btn.dataset.brand));
+      });
+    }
+
+    function render() {
+      const b = BRANDS[state.brand];
+      const sh = SHIELDS[state.shield];
+      const active = state.armed && state.shield !== "OFF";
+      const cap = Math.min(state.ceiling, sh.cap);
+      const brandExtra4k = b.extraOffsetsDb[7];
+      const total4k = state.armed ? sh.offsets[7] + brandExtra4k : 0;
+
+      document.getElementById("appRoot").style.setProperty("--brand-accent", b.accent);
+      document.getElementById("deviceMeta").textContent = `${b.transport} · ${b.codec} · ${b.short}`;
+      document.getElementById("stripName").textContent = b.name;
+      document.getElementById("stripRisk").innerHTML = renderRiskDots(b.risk);
+      const stripProto = document.getElementById("stripProto");
+      stripProto.textContent = b.proto;
+      stripProto.className = `proto-pill ${b.protoKind}`;
+
+      document.getElementById("armText").textContent = state.armed ? "ARMED" : "BYPASS";
+      document.getElementById("armDot").className = state.armed ? "dot" : "dot off";
+      document.getElementById("ringDot").className = active ? "dot" : "dot off";
+      document.getElementById("ringCode").textContent = state.armed ? `SHIELD ${sh.code}` : "BYPASS";
+      document.getElementById("ringMode").textContent = state.armed ? state.shield : "OFF";
+      document.getElementById("ringMeta").textContent = `${total4k.toFixed(1)} dB · CAP ${cap.toFixed(0)}`;
+      document.getElementById("ringDesc").textContent = sh.desc;
+
+      segAngles.forEach((_, i) => {
+        const lit = state.armed && i < sh.seg;
+        const col = !lit ? "#1c1c1c" : (state.shield === "LIBRARY" || i === 2 ? "#d71921" : "#f5f5f5");
+        document.getElementById("seg" + i).setAttribute("stroke", col);
+      });
+
+      document.querySelectorAll("#shieldBtns .seg-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.mode === state.shield && state.armed);
+      });
+      document.querySelectorAll("#presetRow .seg-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.preset === state.preset);
+      });
+      document.querySelectorAll("#maskBtns .seg-btn").forEach(btn => {
+        btn.classList.toggle("red-active", btn.dataset.mask === state.mask && state.mask !== "OFF");
+        btn.classList.toggle("active", btn.dataset.mask === "OFF" && state.mask === "OFF");
+      });
+
+      document.getElementById("cardBrown").classList.toggle("active", state.mask !== "OFF");
+      document.getElementById("brownDot").className = state.mask !== "OFF" ? "dot" : "dot off";
+      document.getElementById("brownVal").textContent = state.mask === "OFF" ? "OFF" : state.mask;
+      document.getElementById("maskLiveTag").textContent = state.mask === "OFF" ? "STOPPED" : `LIVE · ${state.mask}`;
+
+      document.getElementById("cardDuck").classList.toggle("alert", state.duck);
+      document.getElementById("duckDot").className = state.duck ? "dot" : "dot off";
+      document.getElementById("duckVal").textContent = state.duck ? "LISTENING" : "OFF";
+
+      document.getElementById("cardHear").classList.toggle("active", state.hear);
+      document.getElementById("hearDot").className = state.hear ? "dot white" : "dot off";
+      document.getElementById("hearVal").textContent = state.hear ? "LIVE MIC" : "OFF";
+
+      document.getElementById("eqPresetVal").textContent = PRESETS[state.preset].label;
+      document.getElementById("dspReadout").textContent = `${total4k.toFixed(1)} dB @ 4k`;
+      document.getElementById("dspBrandOffset").textContent = `${b.short} · 4k ${brandExtra4k.toFixed(1)} dB`;
+      document.getElementById("sideBadge").textContent = `${state.armed ? state.shield : "OFF"} · ${total4k.toFixed(1)} dB`;
+      document.getElementById("sideBrandMeta").textContent = `${b.short} · ${b.risk}/5`;
+      document.getElementById("ceilLabel").textContent = `${state.ceiling.toFixed(1)} dB`;
+      document.getElementById("bassLabel").textContent = `${state.bass}%`;
+      document.getElementById("maskVolLabel").textContent = `${Math.round(state.maskVol * 100)}%`;
+
+      // BUDS tab details
+      document.getElementById("budsName").textContent = b.name;
+      document.getElementById("budsCodec").textContent = b.codec;
+      const budsProto = document.getElementById("budsProto");
+      budsProto.textContent = b.proto;
+      budsProto.className = `proto-pill ${b.protoKind}`;
+      document.getElementById("budsRiskDots").innerHTML = renderRiskDots(b.risk);
+      document.getElementById("budsRiskText").textContent = b.riskLabel;
+      document.getElementById("budsLeakNote").textContent = b.leakageNote;
+      document.getElementById("budsAncNote").textContent = b.ancTag;
+      document.getElementById("budsExtraCut").textContent = `4k EXTRA ${brandExtra4k.toFixed(1)} dB`;
+      document.getElementById("budsProtoNote").innerHTML = b.protoNote;
+
+      const battRow = document.getElementById("budsBattRow");
+      if (b.battery) {
+        battRow.classList.remove("hidden");
+        battRow.innerHTML = `
+          <div class="batt-cell"><span>L</span><span>${b.battery.left}</span></div>
+          <div class="batt-cell"><span>R</span><span>${b.battery.right}</span></div>
+          <div class="batt-cell"><span>CASE<span class="demo-tag">DEMO</span></span><span>${b.battery.case}</span></div>
+        `;
+      } else {
+        battRow.classList.add("hidden");
+      }
+
+      const ancRow = document.getElementById("budsAncRow");
+      ancRow.innerHTML = b.ancModes.map(m =>
+        `<button class="anc-btn ${state.ancMode===m?"active":""}" data-anc="${m}">${m}</button>`
+      ).join("");
+      ancRow.querySelectorAll("[data-anc]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.ancMode = btn.dataset.anc;
+          if (state.brand === "AIRPODS") showToast("AAP LOCKED · USE STEM");
+          else if (b.protoKind === "spp") showToast(`SPP → ${state.ancMode}`);
+          else showToast(`SET ${state.ancMode} IN VENDOR APP`);
+          render();
+        });
+      });
+
+      const sonyWrap = document.getElementById("sonyAmbientWrap");
+      sonyWrap.classList.toggle("hidden", !b.ambientLevelSupported);
+      document.getElementById("sonyAmbientLabel").textContent = `${state.sonyAmbient} / 20`;
+
+      const togglesEl = document.getElementById("budsToggles");
+      const isDarkAccent = ["#f5f5f5", "#e5e5e5", "#d4a373", "#38bdf8", "#2ecc71"].includes(b.accent.toLowerCase());
+      togglesEl.innerHTML = b.toggles.map(t => {
+        const on = !!toggleState[t.id];
+        return `<button class="toggle-item" data-toggle="${t.id}">
+          <div><div class="t-label">${t.label}</div><div class="t-sub">${t.sub}</div></div>
+          <span class="switch-pill ${on ? (isDarkAccent ? "on" : "on dark-text") : ""}">${on ? "ON" : "OFF"}</span>
+        </button>`;
+      }).join("");
+      togglesEl.querySelectorAll("[data-toggle]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.dataset.toggle;
+          toggleState[id] = !toggleState[id];
+          showToast(toggleState[id] ? "FEATURE ENABLED" : "FEATURE OFF");
+          render();
+        });
+      });
+
+      renderBrandSelectors();
+
+      document.querySelectorAll(".tab-btn").forEach(btn => btn.classList.toggle("active", btn.dataset.tab === state.tab));
+      ["home","buds","dsp","mask","tools"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", state.tab !== t);
+      });
+
+      renderCurve("phoneCurve", 280, 96, 10, 10);
+      renderCurve("sideCurve", 380, 136, 18, 12);
+    }
+
+    // Real Web Audio API Masking Noise & Tone Check
+    let audioCtx = null, maskNode = null, maskGain = null, cabinOsc = null;
+    function ensureAudio() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+    }
+    function stopMaskAudio() {
+      try { maskNode && maskNode.stop(); } catch {}
+      try { cabinOsc && cabinOsc.stop(); } catch {}
+      maskNode = null; cabinOsc = null;
+    }
+    function startMaskAudio(kind) {
+      stopMaskAudio();
+      if (kind === "OFF") return;
+      ensureAudio();
+      const len = audioCtx.sampleRate * 2;
+      const buf = audioCtx.createBuffer(2, len, audioCtx.sampleRate);
+      for (let ch = 0; ch < 2; ch++) {
+        const d = buf.getChannelData(ch);
+        let last = 0, lp = 0, b0=0, b1=0, b2=0;
+        for (let i = 0; i < len; i++) {
+          const w = Math.random() * 2 - 1;
+          if (kind === "BROWN" || kind === "CABIN") {
+            last = (last + 0.02 * w) / 1.02;
+            d[i] = last * 3.2;
+          } else if (kind === "PINK") {
+            b0 = 0.997 * b0 + w * 0.029;
+            b1 = 0.985 * b1 + w * 0.032;
+            b2 = 0.950 * b2 + w * 0.048;
+            d[i] = (b0 + b1 + b2 + w * 0.12) * 0.5;
+          } else {
+            lp = lp * 0.86 + w * 0.14;
+            d[i] = (lp * 0.8 + (Math.random() > 0.997 ? w * 0.35 : 0)) * 0.6;
+          }
+        }
+      }
+      maskGain = audioCtx.createGain();
+      maskGain.gain.value = state.maskVol * 0.25;
+      maskNode = audioCtx.createBufferSource();
+      maskNode.buffer = buf;
+      maskNode.loop = true;
+      maskNode.connect(maskGain);
+      maskGain.connect(audioCtx.destination);
+      maskNode.start();
+
+      if (kind === "CABIN") {
+        cabinOsc = audioCtx.createOscillator();
+        const og = audioCtx.createGain();
+        cabinOsc.frequency.value = 92;
+        og.gain.value = state.maskVol * 0.05;
+        cabinOsc.connect(og); og.connect(audioCtx.destination);
+        cabinOsc.start();
+      }
+    }
+
+    function playStereoCheck() {
+      ensureAudio();
+      const seq = [[440, -1, 0], [523.25, 1, 0.42], [659.25, 0, 0.84]];
+      const now = audioCtx.currentTime;
+      seq.forEach(([f, pan, offset]) => {
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        const p = audioCtx.createStereoPanner();
+        osc.frequency.value = f;
+        p.pan.value = pan;
+        g.gain.setValueAtTime(0.001, now + offset);
+        g.gain.linearRampToValueAtTime(0.12, now + offset + 0.04);
+        g.gain.linearRampToValueAtTime(0.001, now + offset + 0.36);
+        osc.connect(g); g.connect(p); p.connect(audioCtx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.38);
+      });
+      showToast("L / R STEREO CHECK");
+    }
+
+    function execCmd(id) {
+      if (id.startsWith("brand_")) {
+        const key = id.replace("brand_", "").toUpperCase();
+        selectBrand(key, true);
+      }
+      else if (id === "shield_library") { state.armed = true; state.shield = "LIBRARY"; showToast("SHIELD → LIBRARY"); }
+      else if (id === "shield_strict") { state.armed = true; state.shield = "STRICT"; showToast("SHIELD → STRICT"); }
+      else if (id === "shield_soft") { state.armed = true; state.shield = "LOW"; showToast("SHIELD → SOFT"); }
+      else if (id === "shield_off") { state.shield = "OFF"; showToast("SHIELD → OFF"); }
+      else if (id === "preset_nothing") { state.preset = "NOTHING_WARM"; showToast("EQ → NOTHING(W)"); }
+      else if (id === "preset_anti") { state.preset = "ANTI_LEAK"; showToast("EQ → ANTI-LEAK"); }
+      else if (id === "preset_metro") { state.preset = "METRO_MASK"; showToast("EQ → METRO"); }
+      else if (id === "preset_flat") { state.preset = "FLAT"; showToast("EQ → FLAT"); }
+      else if (id.startsWith("mask_")) {
+        state.mask = id.replace("mask_", "").toUpperCase();
+        startMaskAudio(state.mask);
+        showToast(state.mask === "OFF" ? "MASK STOPPED" : `MASK → ${state.mask}`);
+      }
+      else if (id === "toggle_duck") { state.duck = !state.duck; showToast(state.duck ? "AUTO DUCK ON" : "AUTO DUCK OFF"); }
+      else if (id === "toggle_hear") { state.hear = !state.hear; showToast(state.hear ? "HEAR-THRU ON" : "HEAR-THRU OFF"); }
+      else if (id === "tool_lr") playStereoCheck();
+      closePalette();
+      render();
+    }
+
+    // Palette
+    const palette = document.getElementById("palette");
+    const cmdSearch = document.getElementById("cmdSearch");
+    const cmdList = document.getElementById("cmdList");
+    function renderCmds(q = "") {
+      const needle = q.trim().toLowerCase();
+      const items = needle ? COMMANDS.filter(c => (c.title + c.sub + c.cat).toLowerCase().includes(needle)) : COMMANDS;
+      cmdList.innerHTML = items.map(c => `
+        <button class="cmd-item" data-cmd="${c.id}">
+          <div><div><span class="cmd-cat">${c.cat}</span><strong>${c.title}</strong></div><div class="cmd-sub">${c.sub}</div></div>
+          <span class="cmd-key">${c.key}</span>
+        </button>
+      `).join("");
+      cmdList.querySelectorAll(".cmd-item").forEach(btn => {
+        btn.addEventListener("click", () => execCmd(btn.dataset.cmd));
+      });
+    }
+    function openPalette() { palette.classList.add("open"); cmdSearch.value = ""; renderCmds(); cmdSearch.focus(); }
+    function closePalette() { palette.classList.remove("open"); }
+
+    document.getElementById("openPalette").addEventListener("click", openPalette);
+    document.getElementById("closePalette").addEventListener("click", closePalette);
+    cmdSearch.addEventListener("input", e => renderCmds(e.target.value));
+    palette.addEventListener("click", e => { if (e.target === palette) closePalette(); });
+    document.addEventListener("keydown", e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+      if (e.key === "Escape") closePalette();
+    });
+
+    // Event wiring
+    document.getElementById("armBtn").addEventListener("click", () => { state.armed = !state.armed; showToast(state.armed ? "ENGINE ARMED" : "ENGINE BYPASSED"); render(); });
+    document.getElementById("brandStripBtn").addEventListener("click", () => { state.tab = "buds"; render(); });
+    document.getElementById("ringCycle").addEventListener("click", () => {
+      const order = ["OFF","LOW","STRICT","LIBRARY"];
+      state.armed = true;
+      state.shield = order[(order.indexOf(state.shield) + 1) % order.length];
+      showToast(`SHIELD → ${state.shield}`);
+      render();
+    });
+    document.querySelectorAll("#shieldBtns .seg-btn").forEach(b => b.addEventListener("click", () => { state.armed = true; state.shield = b.dataset.mode; showToast(`SHIELD → ${state.shield}`); render(); }));
+    document.querySelectorAll("#presetRow .seg-btn").forEach(b => b.addEventListener("click", () => { state.preset = b.dataset.preset; showToast(`EQ → ${PRESETS[state.preset].label}`); render(); }));
+    document.querySelectorAll("#maskBtns .seg-btn").forEach(b => b.addEventListener("click", () => { state.mask = b.dataset.mask; startMaskAudio(state.mask); showToast(state.mask === "OFF" ? "MASK STOPPED" : `MASK → ${state.mask}`); render(); }));
+    document.getElementById("cardBrown").addEventListener("click", () => { state.mask = state.mask === "OFF" ? "BROWN" : "OFF"; startMaskAudio(state.mask); showToast(state.mask === "OFF" ? "MASK STOPPED" : "MASK → BROWN"); render(); });
+    document.getElementById("cardDuck").addEventListener("click", () => execCmd("toggle_duck"));
+    document.getElementById("cardHear").addEventListener("click", () => execCmd("toggle_hear"));
+    document.getElementById("cardEq").addEventListener("click", () => { state.tab = "dsp"; render(); });
+    document.querySelectorAll(".tab-btn").forEach(b => b.addEventListener("click", () => { state.tab = b.dataset.tab; render(); }));
+    document.querySelectorAll(".quick-chip").forEach(b => b.addEventListener("click", () => execCmd(b.dataset.cmd)));
+
+    document.getElementById("ceilSlider").addEventListener("input", e => { state.ceiling = parseFloat(e.target.value); render(); });
+    document.getElementById("bassSlider").addEventListener("input", e => { state.bass = parseInt(e.target.value, 10); render(); });
+    document.getElementById("sonyAmbientSlider").addEventListener("input", e => {
+      state.sonyAmbient = parseInt(e.target.value, 10);
+      document.getElementById("sonyAmbientLabel").textContent = `${state.sonyAmbient} / 20`;
+    });
+    document.getElementById("maskVolSlider").addEventListener("input", e => {
+      state.maskVol = parseInt(e.target.value, 10) / 100;
+      if (maskGain) maskGain.gain.value = state.maskVol * 0.25;
+      render();
+    });
+    document.getElementById("toolLr").addEventListener("click", playStereoCheck);
+    document.getElementById("toolClean").addEventListener("click", () => showToast("EJECT SWEEP 165 HZ (ANDROID)"));
+    document.getElementById("toolFind").addEventListener("click", () => showToast("LOCATE CHIRP (ANDROID)"));
+    document.getElementById("toolTile").addEventListener("click", () => showToast("QS TILE REGISTERED"));
+
+    render();
+  </script>
+</body>
+</html>
